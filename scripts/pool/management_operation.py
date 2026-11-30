@@ -28,10 +28,15 @@ def validate(operation, argument):
         raise ValueError('Invalid management operation')
 
 
-def reconcile(fleet):
+def reconcile(fleet, public=False):
     """Refuse stale inventory before allowing destructive or snapshot-based operations."""
+    name = fleet.c.get('load_balancer', fleet.c['network'] + '-observers')
+    if public:
+        name = (fleet.c.get('public_rpc') or {}).get('load_balancer')
+        if not isinstance(name,str) or not name:
+            raise ValueError('Explicit public RPC load balancer is required for proxy sync')
     pool = fleet.az('network', 'lb', 'address-pool', 'show', '-g', fleet.c['resource_group'],
-                    '--lb-name', fleet.c.get('load_balancer', fleet.c['network'] + '-observers'), '-n', 'observers')
+                    '--lb-name', name, '-n', 'observers')
     configurations = {item['id'].lower(): item['id'] for item in pool.get('backendIPConfigurations', [])}
     for address in pool.get('loadBalancerBackendAddresses', []):
         identifier = address.get('networkInterfaceIPConfiguration', {}).get('id')
@@ -85,7 +90,7 @@ def run(fleet, operation, argument, env_root=Path('/etc/oprail-observers')):
             fleet.remove(step['old']['name'])
             step['stage'] = 'completed'
             fleet.save('replacement.json', replacement)
-    actual = reconcile(fleet)
+    actual = reconcile(fleet, public=operation == 'rpc-keys-sync')
     if operation == 'rpc-keys-sync':
         for node in fleet.c['nodes']:
             fleet.configure_api_keys(node)
