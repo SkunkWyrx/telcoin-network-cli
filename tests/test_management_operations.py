@@ -27,6 +27,23 @@ class ManagementTests(unittest.TestCase):
     def test_discovers_actual_members(self):
         self.assertEqual(reconcile(self.fleet()), {'one'})
 
+    def test_rpc_sync_checks_public_pool_and_keeps_exact_inventory_validation(self):
+        f=self.fleet();f.c['public_rpc']={'load_balancer':'public-rpc'}
+        self.assertEqual(reconcile(f,public=True),{'one'})
+        self.assertIn('public-rpc',f.az.call_args_list[0].args)
+        f=self.fleet();f.c['public_rpc']={'load_balancer':'public-rpc'};f.c['nodes']=[{'name':'different'}]
+        with self.assertRaisesRegex(ValueError,'membership differs'):reconcile(f,public=True)
+
+    def test_proxy_sync_never_assumes_private_pool_when_public_configuration_missing(self):
+        f=self.fleet()
+        with self.assertRaisesRegex(ValueError,'Explicit public RPC'):reconcile(f,public=True)
+        f.az.assert_not_called()
+
+    def test_node_operations_still_check_private_pool(self):
+        f=self.fleet();f.c['public_rpc']={'load_balancer':'public-rpc'}
+        self.assertEqual(reconcile(f),{'one'})
+        self.assertIn('adiri-observers',f.az.call_args_list[0].args)
+
     def test_azure_duplicate_nic_references_are_not_ip_only_backends(self):
         f = self.fleet()
         pool, nic = list(f.az.side_effect)
