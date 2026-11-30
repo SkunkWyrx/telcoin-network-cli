@@ -42,6 +42,19 @@ class RpcKeyPolicyTests(unittest.TestCase):
             with self.subTest(rate=rate), self.assertRaises(ValueError):
                 keys.policy({'limits': {'partner': {'rate': rate, 'burst': 200}}})
 
+    def test_oprail_service_bypasses_only_rate_counters_and_retains_key_validation(self):
+        text = keys.render([key(tier='oprail-service')], {}, now=100)
+        self.assertIn('"' + 'b'*64 + '" oprail-service;', text)
+        self.assertIn('oprail-service "";', text)
+        self.assertNotIn('oprail-service $rpc_key_id;', text)
+        self.assertIn('default $server_addr;', text)
+        self.assertIn('zone=rpc_service_backend:1m rate=500r/s;', text)
+        self.assertIn('rate=30r/s;', text)
+        self.assertIn('rate=100r/s;', text)
+        self.assertIn('rate=300r/s;', text)
+        for record in [key(tier='oprail-service', enabled=False), key(tier='oprail-service', expires=100)]:
+            self.assertNotIn('b'*64, keys.render([record], {}, now=100))
+
     def test_reload_failure_restores_previous_private_policy(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -80,7 +93,7 @@ class RpcKeyPolicyTests(unittest.TestCase):
         template = (ROOT / 'infra/rpc-tls/nginx-api-keys.conf.in').read_text()
         self.assertIn('proxy_set_header X-API-Key "";', template)
         self.assertIn('return 401;', template)
-        self.assertIn('limit_req zone=rpc_backend', template)
+        self.assertIn('limit_req zone=rpc_service_backend', template)
 
 class CacheTests(unittest.TestCase):
     def test_corrupt_or_future_cache_cannot_keep_credentials_active(self):

@@ -322,3 +322,36 @@ VM diagnostics (do not print `api-keys.conf` or `api-keys-cache.json`):
 sudo systemctl status oprail-rpc-key-sync.timer
 sudo journalctl -u oprail-rpc-key-sync.service
 ```
+
+### Dedicated OpRail service allowance
+
+The `oprail-service` key tier is reserved for OpRail's API backend. It bypasses
+commercial per-key/IP request-rate limits and the shared backend request-rate
+cap. Anonymous 30/s, Partner 100/s, Internal 300/s and ordinary backend 500/s
+limits and bursts are unchanged. This is an upstream allowance, not an exemption
+from OpRail customers' account quotas or a capacity/SLA guarantee. TLS, POST-only
+routing, body size, proxy deadlines and valid enabled/unexpired credentials still
+apply. The service key is stripped before reaching the observer node.
+
+Issuance uses the existing owner-authorized, CSRF-protected `/api/rpc-keys` route
+with tier `oprail-service`, and additionally requires management configuration
+`RpcKeys:OprailServiceIssuanceEnabled=true`. It is disabled by default. The key is
+returned once and stored in the dedicated vault; listing never reveals it.
+Issue separate credentials for Adiri and mainnet and put them in the corresponding
+OpRail API secret references. Never send customer keys to the observer or expose
+service keys to browsers/SDKs. Revocation, expiry and stale-vault fail-closed
+behavior remain unchanged for this tier.
+
+Deployment order matters: deploy the updated key renderer **and** NGINX template
+to every observer in the selected network, verify the proxy, then enable issuance
+and create service credentials. Older renderers reject unknown tiers; do not put
+new service records into a vault while any reader still runs the old renderer.
+The new `rpc_service_backend` zone avoids changing the key of the existing shared
+memory zone during reload; the old zone remains defined for template migration.
+An old template continues applying the ordinary backend cap until upgraded.
+
+The isolated `scripts/prove-rpc-api-keys.py` test uses mock RPC, low test-only
+limits, and a disposable proxy. It verifies service traffic bypasses the backend
+rate cap, service revocation returns 401, other tiers still throttle, and the
+header is stripped upstream. No deployment, vault mutation or live allowance is
+performed by these code changes.
