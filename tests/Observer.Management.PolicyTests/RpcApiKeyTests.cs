@@ -29,6 +29,7 @@ static class RpcApiKeyTests {
     public static async Task Run() {
         var now = DateTimeOffset.UtcNow;
         Check(RpcApiKeys.Valid(new("App 1", "partner", now.AddDays(1)), now), "Valid key request");
+        Check(RpcApiKeys.Valid(new("OpRail API", "oprail-service", null), now), "Explicit service allowance supported");
         Check(!RpcApiKeys.Valid(new("App", "unlimited", null), now), "Unknown tier denied");
         Check(!RpcApiKeys.Valid(new("App", "partner", now.AddSeconds(-1)), now), "Expired request denied");
         Check(!RpcApiKeys.Valid(new("<script>", "internal", null), now), "Invalid name denied");
@@ -74,6 +75,13 @@ static class RpcApiKeyTests {
             request.Headers.Add("X-CSRF-TOKEN", csrf);
             using var response = await http.SendAsync(request);
             Check(response.IsSuccessStatusCode && response.Headers.CacheControl?.NoStore == true, "Create endpoint returns uncached one-time credential");
+            var serviceBefore = vault.Requests.Count(r => r.Method == "PUT");
+            using var serviceRequest = new HttpRequestMessage(HttpMethod.Post, "/api/rpc-keys") {
+                Content = new StringContent("{\"name\":\"OpRail API\",\"tier\":\"oprail-service\"}", System.Text.Encoding.UTF8, "application/json") };
+            serviceRequest.Headers.Add("X-CSRF-TOKEN", csrf);
+            using var serviceBlocked = await http.SendAsync(serviceRequest);
+            Check(serviceBlocked.StatusCode == HttpStatusCode.Conflict && vault.Requests.Count(r => r.Method == "PUT") == serviceBefore,
+                  "Service allowance issuance is disabled by default and creates no secret");
             builder.Configuration["RpcKeys:ProxyEnabled"] = "false";
             var before = vault.Requests.Count(r => r.Method == "PUT");
             using var inactiveList = await http.GetAsync("/api/rpc-keys");

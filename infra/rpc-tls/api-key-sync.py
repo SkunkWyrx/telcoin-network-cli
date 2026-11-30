@@ -33,7 +33,7 @@ def render(keys, config, now=None):
         if not item.get('enabled', True) or (item.get('expires') is not None and item['expires'] <= now):
             continue
         if (not re.fullmatch(r'[a-f0-9]{64}', item['key']) or
-                not re.fullmatch(r'[a-f0-9]{32}', item['id']) or item['tier'] not in ('partner', 'internal')):
+                not re.fullmatch(r'[a-f0-9]{32}', item['id']) or item['tier'] not in ('partner', 'internal', 'oprail-service')):
             raise ValueError('Invalid RPC key record')
         if item['key'] in seen:
             raise ValueError('Duplicate RPC key')
@@ -52,6 +52,8 @@ def render(keys, config, now=None):
         lines += [f'map $rpc_tier $rpc_{tier}_key {{', '  default "";', f'  {tier} {key};', '}',
                   f'limit_req_zone $rpc_{tier}_key zone=rpc_{tier}:10m rate={limits[tier]["rate"]}r/s;']
     lines += [f'limit_req_zone $server_addr zone=rpc_backend:1m rate={limits["backend"]["rate"]}r/s;']
+    lines += ['map $rpc_tier $rpc_service_backend_key {', '  default $server_addr;', '  oprail-service \"\";', '}',
+              f'limit_req_zone $rpc_service_backend_key zone=rpc_service_backend:1m rate={limits["backend"]["rate"]}r/s;']
     return '\n'.join(lines) + '\n'
 
 

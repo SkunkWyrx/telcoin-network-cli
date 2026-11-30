@@ -26,7 +26,7 @@ def main():
     image = c['public_rpc']['proxy_image']
     suffix = uuid.uuid4().hex[:8]
     network, backend, proxy = ('rpc-key-proof-' + suffix + x for x in ('-net', '-backend', '-proxy'))
-    entries = [{'id': 'a'*32, 'key': 'b'*64, 'tier': 'partner'},
+    entries = [{'id':'5'*32,'key':'6'*64,'tier':'oprail-service'}, {'id': 'a'*32, 'key': 'b'*64, 'tier': 'partner'},
                {'id': 'c'*32, 'key': 'd'*64, 'tier': 'partner'},
                {'id': 'e'*32, 'key': 'f'*64, 'tier': 'internal'},
                {'id': '1'*32, 'key': '2'*64, 'tier': 'partner', 'expires': 1},
@@ -82,6 +82,21 @@ HTTPServer(('0.0.0.0',8545),Handler).serve_forever()
             else: raise RuntimeError('Isolated proxy did not start')
             for token in ['not-a-key','2'*64,'4'*64]: assert request(token)[0] == 401
             print('PASS invalid, expired, and revoked keys return 401')
+            # Its valid key bypasses both commercial tier budgets and the backend request-rate cap.
+            service_limits = {'limits': {**limits['limits'], 'backend': {'rate': 1, 'burst': 1}}}
+            (root/'api-keys.conf').write_text(keys.render(entries, service_limits))
+            docker('exec',proxy,'nginx','-c','/rpc-tls/nginx.conf','-s','reload')
+            time.sleep(.3)
+            for _ in range(120):
+                status, body = request('6'*64)
+                assert status == 200 and body['result']['keyHeader'] is None
+            print('PASS OpRail service allowance bypasses rate caps and strips its secret upstream')
+            entries = [entry for entry in entries if entry['tier'] != 'oprail-service']
+            (root/'api-keys.conf').write_text(keys.render(entries, limits))
+            docker('exec',proxy,'nginx','-c','/rpc-tls/nginx.conf','-s','reload')
+            time.sleep(.3)
+            assert request('6'*64)[0] == 401
+            print('PASS revoked OpRail service key is rejected')
             counts=[]
             for token in [None,'b'*64,'f'*64]:
                 codes=[request(token)[0] for _ in range(16)]
@@ -103,7 +118,7 @@ HTTPServer(('0.0.0.0',8545),Handler).serve_forever()
             # Verify a shared cap across otherwise-valid keys, independently of per-key limits.
             limits['limits']['backend']={'rate':2,'burst':2}
             (root/'api-keys.conf').write_text(keys.render(entries, limits))
-            (root/'nginx.conf').write_text(config.replace('zone=rpc_backend burst=100', 'zone=rpc_backend burst=2'))
+            (root/'nginx.conf').write_text(config.replace('zone=rpc_service_backend burst=100', 'zone=rpc_service_backend burst=2'))
             docker('exec',proxy,'nginx','-t','-c','/rpc-tls/nginx.conf')
             docker('kill','--signal=HUP',proxy)
             time.sleep(3)

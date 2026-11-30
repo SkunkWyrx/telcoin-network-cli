@@ -21,7 +21,7 @@ sealed class RpcApiKeys(HttpClient client, string vault, Func<Task<string>> toke
     readonly SemaphoreSlim createLock = new(1, 1);
     public static bool Valid(RpcKeyRequest r, DateTimeOffset now) =>
         r.Name is not null && Regex.IsMatch(r.Name, @"\A[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}\z") &&
-        r.Tier is "partner" or "internal" && (r.ExpiresAt is null || r.ExpiresAt > now.AddMinutes(1));
+        r.Tier is "partner" or "internal" or "oprail-service" && (r.ExpiresAt is null || r.ExpiresAt > now.AddMinutes(1));
     public static bool ValidId(string id) => Regex.IsMatch(id, @"\A[a-f0-9]{32}\z");
     async Task<JsonNode> Send(HttpMethod method, string url, object? body = null) {
         if (!url.StartsWith(root, StringComparison.Ordinal)) throw new InvalidOperationException("Unexpected vault URL");
@@ -117,6 +117,8 @@ static class RpcKeyEndpoints {
             if (keys is null) return Results.Conflict(new { error = "RPC key management is not configured." });
             if (!config.GetValue<bool>("RpcKeys:ProxyEnabled"))
                 return Results.Conflict(new { error = "API-key tiers are not activated on the RPC proxies. The running observer is unchanged." });
+            if (request.Tier == "oprail-service" && !config.GetValue<bool>("RpcKeys:OprailServiceIssuanceEnabled"))
+                return Results.Conflict(new { error = "OpRail service credential issuance is not enabled." });
             if (!RpcApiKeys.Valid(request, DateTimeOffset.UtcNow))
                 return Results.BadRequest(new { error = "Use a name of 1–80 letters, digits, spaces, dots, hyphens or underscores, a valid tier, and a future expiration." });
             try {

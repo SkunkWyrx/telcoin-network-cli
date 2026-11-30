@@ -19,7 +19,7 @@ http {
       limit_req zone=rpc_anonymous burst=@ANONYMOUS_BURST@ nodelay;
       limit_req zone=rpc_partner burst=@PARTNER_BURST@ nodelay;
       limit_req zone=rpc_internal burst=@INTERNAL_BURST@ nodelay;
-      limit_req zone=rpc_backend burst=@BACKEND_BURST@ nodelay;
+      limit_req zone=rpc_service_backend burst=@BACKEND_BURST@ nodelay;
       proxy_set_header X-API-Key "";
       proxy_pass http://127.0.0.1:8545;
       proxy_connect_timeout 3s;
