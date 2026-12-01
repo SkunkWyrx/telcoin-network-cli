@@ -1,0 +1,20 @@
+name: Mainnet readiness checks
+on:
+  pull_request:
+    paths: ['scripts/mainnet/readiness.py', 'tests/test_mainnet_readiness.py', '.github/workflows/mainnet-readiness-checks.yml', 'docs/operations/mainnet-and-fresh-upgrades.md']
+  push:
+    branches: [main]
+    paths: ['scripts/mainnet/readiness.py', 'tests/test_mainnet_readiness.py', '.github/workflows/mainnet-readiness-checks.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m unittest discover -s tests -p 'test_*.py'
+      - run: python3 -m py_compile scripts/mainnet/readiness.py
+      - run: git diff --check

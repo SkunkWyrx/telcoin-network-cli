@@ -5,17 +5,19 @@
 Telcoin documents chain ID 731 (`0x2db`) for mainnet and 2017 (`0x7e1`) for Adiri.
 Mainnet builds omit the `adiri` feature and run with `--chain mainnet`. Observer
 role comes from committee membership. Each new VM generates its own observer
-keys. The execution and consensus disks contain chain data only.
+keys. The generic VM path keeps keys on the OS disk. The identity-preserving
+pre-genesis mainnet preparation below instead stores keys on the consensus SSD.
 
-Sources checked on November 21, 2026:
+Original bootstrap sources checked on November 21, 2026; the ceremony audit below
+was refreshed December 1, 2026:
 
 - https://docs.telcoin.network/evm-compatibility.html
 - https://docs.telcoin.network/getting-started/installing-a-release.html
 - https://docs.telcoin.network/getting-started/hardware-requirements.html
 - https://docs.telcoin.network/getting-started/public-rpc-nodes.html
 
-The public repository currently exposes Adiri release tags, and
-`https://rpc.telcoin.network` returned chain ID 2017 during verification. Obtain
+On December 1, the public release list still exposed only `v0.18.0-adiri`, and
+`https://rpc.telcoin.network` returned chain ID 2017 in a live check. Obtain
 an approved mainnet release tag and an independent HTTPS reference RPC that
 returns 731 from Telcoin before applying the bootstrap. The script verifies the
 reference and resolves the tag before creating Azure resources.
@@ -26,12 +28,150 @@ load balancer, and API network (`10.53.0.0/16`). Check those address ranges agai
 any other networks you intend to peer. The reference URL is deliberately empty
 until supplied to bootstrap.
 
-## Deploy the initial observer
+## December 2 genesis: the two existing OpRail observers
+
+Readiness audited December 1, 2026. **VMs and preserved identities exist, but host readiness is blocked by
+missing vTPM; mainnet runtime and public RPC activation are also incomplete.**
+
+| Resource | Prepared value |
+| --- | --- |
+| Resource group | `oprail-observer-mainnet`, Central US |
+| Node 1 | `mainnet-observer-1`, P2P IP `172.202.91.52` |
+| Node 2 | `mainnet-observer-2`, P2P IP `20.9.67.253` |
+| Each VM | D4s_v6, 4 vCPU / 16 GiB RAM |
+| Each node's data disks | Two 50 GiB Premium SSD v2 disks, 5,000 IOPS / 125 MB/s each |
+| Public RPC load-balancer IP | `172.202.58.13` |
+| Proposed public RPC name | `rpc.oprail.com`; no A record at the audit |
+| Service state | Hosts running; Telcoin service masked/inactive; no runtime containers |
+| Identity custody | Persistent consensus SSD, matching public exports, enabled per-node Key Vault passphrase/identity backups |
+
+**The mainnet consensus SSD also contains private identity material.** Treat its
+snapshots as sensitive. Do not format or wipe that disk, or use generic snapshot
+cloning/fresh-key replacement for these identity-pinned nodes. Any fresh-database
+maintenance must preserve the identity directory and locked P2P IPs.
+
+Both nodes currently have no Azure security profile and no guest TPM device.
+Resolve this before using the official TPM-dependent runtime: validate Gen2/OS
+and extension compatibility, retain recoverable disk/identity backups, then
+upgrade the existing VMs to Trusted Launch with vTPM using Azure's documented
+deallocate/update/start procedure. This has not been applied by this read-only
+audit. Do not regenerate identity keys or replace the VMs to address it. See
+https://learn.microsoft.com/azure/virtual-machines/trusted-launch-existing-vm?tabs=cli .
+
+Both nodes passed mount, private-key permission, clock, swap, auto-growth and
+Telcoin kernel-mitigation checks. Their public identity fingerprints still match
+the public YAML files exported for the ceremony. VM and key preparation lives in
+PR #9; merge it so its verification/recovery tooling is available from `main`:
+https://github.com/SkunkWyrx/telcoin-network-cli/pull/9 .
+
+The current D4s_v6 / 50 GiB allocation is a cost-controlled starting profile, not a
+validated public-mainnet capacity result. Telcoin's published mainnet public-RPC
+minimum is 8 vCPU / 16 GB, with 2 TB observer storage guidance. Initial private
+sync and public production capacity are separate acceptance steps. See
+https://run.telcoin.network/mainnet-node-requirements.pdf .
+
+### Today: one read-only preflight command
+
+From the repository root, authenticated to the Pay-As-You-Go subscription:
+
+```bash
+python3 scripts/mainnet/readiness.py --output /tmp/oprail-mainnet-readiness.json
+```
+
+Exit code 0 and `hosts_prepared=true` mean the pre-genesis host checks passed.
+**They do not mean the node runtime or public endpoint is live.** The report
+always keeps `launch_ready=false`: release/config provenance and public-service
+acceptance require the separate activation procedure. The command never starts
+services, regenerates keys, opens private key files, or retrieves secret values.
+Azure Run Command supplies read-only guest checks; SSH remains closed.
+
+The public handoff archive already exists locally at
+`.mainnet-preparation/oprail-mainnet-observer-node-info.zip`, containing only
+`oprail-prod-observer-01-node-info.yaml` and `oprail-prod-observer-02-node-info.yaml`.
+Confirm Grant has these exact identities/IPs. Retain the deletion-locked P2P IPs
+and keys after the ceremony. Do not regenerate them, rerun a generic fresh-node
+installer, or use `bootstrap.py` against this nonempty resource group.
+
+### Ceremony inputs and launch order
+
+1. Resolve the missing vTPM host prerequisite above, then obtain the approved **mainnet** release/image digest, its signed verification
+   material, final genesis/committee/parameters bundle and hashes, any separate
+   bootstrap/trusted-peer configuration, expected execution genesis hash, and a
+   trusted reference RPC returning chain ID **731 / `0x2db`**. The available
+   `v0.18.0-adiri` image was used only for offline key generation; it is not the
+   mainnet runtime. The operator guide still describes mainnet configuration pins
+   and the reference RPC as launch-time inputs: https://run.telcoin.network/guide .
+2. Finalize and dry-run an **in-place activation** against those inputs. It must
+   retain these VMs/disks/identities, install verified mainnet configuration and
+   runtime, retrieve each node's matching passphrase on-host, and install the
+   intended systemd/readiness configuration. **That activation command is not yet
+   implemented in this repository. Do not substitute `systemctl unmask/start`:
+   there is no installed runtime configuration to start.** This is a remaining
+   engineering gate, alongside the release/genesis inputs.
+3. Activate node 1 privately and verify its identity is unchanged, it unlocks its
+   existing keys, serves chain 731, and has the ceremony's genesis hash. Activate
+   node 2 in place and perform the same checks. Verify each follows consensus and
+   compare heights/common block hashes with the approved independent reference.
+4. For public RPC, configure DNS to the **load-balancer IP**, issue/sync the
+   matching certificate, install proxy/readiness rules, rate-limit/API-key policy
+   and mainnet monitoring. For the proposed name, the A record is `rpc` ->
+   `172.202.58.13`. Neither `rpc.oprail.com` nor `rpc-mainnet.oprail.com` resolved at
+   the audit. Test each backend separately before accepting public traffic. The
+   mainnet management/monitoring runtime and operations runner are also still
+   required; Adiri's hardcoded monitoring scope does not cover mainnet.
+5. Once both observers are synced and serving correctly, configure the mainnet
+   operations runner and its restricted SSH/identity access, then enable mainnet
+   operations/backups. Perform the first two-node snapshot proof while the other
+   node serves RPC. Follow `infra/management/on-demand-runner.md`, mainnet section.
+
+Public DNS/TLS is not required just to follow genesis privately. Keep public
+service acceptance distinct from initial network participation. Do not enable
+mainnet automation solely because the hosts pass preflight.
+
+### After activation: one diagnostic command
+
+Use the actual approved values; these flags do not install or change anything:
+
+```bash
+python3 scripts/mainnet/readiness.py --runtime \
+  --reference-rpc https://APPROVED-MAINNET-REFERENCE \
+  --genesis-hash 0xAPPROVED_64_HEX_GENESIS_HASH \
+  --output /tmp/oprail-mainnet-runtime-check.json
+```
+
+For an official installer using `telcoin.service`, add
+`--service-unit telcoin.service`. Otherwise the expected project unit is
+`telcoin-observer.service`. The reference must be HTTPS without embedded
+credentials/query tokens. Runtime verification checks local chain ID, approved
+or reference genesis, reference chain ID, common block hash and a gap within three
+blocks on each host. A missing/unreachable reference never claims sync. Peer count
+and `eth_syncing` are diagnostic fields, not sufficient proof of consensus sync.
+`runtime_verified=true` is node/reference verification, not public launch approval.
+
+| Symptom | First path |
+| --- | --- |
+| `masked` / no runtime configuration before activation | Expected prepared state. Complete the verified in-place activation; do not regenerate identities. |
+| Identity/IP fingerprint mismatch | Stop activation. Compare the ceremony public exports and locked IPs. Recover the original identity from its protected backup instead of generating a replacement. |
+| `TPM device is unavailable` | Check Azure Trusted Launch/vTPM configuration and guest `/dev/tpmrm0`. Preserve existing identity files; complete the reviewed security upgrade before activation. |
+| Key/passphrase unlock failure | Stop retries that might replace files. Check the node's own vault access and matching backup/secret versions on-host; do not print passphrases or private seeds. |
+| RPC unavailable after activation | Check the selected service unit, required mounts, disk free space, image-pull/auth status and its journal. Keep public readiness disabled until repaired. |
+| Chain ID `2017` instead of `731` | Wrong runtime/configuration or reference. Stop mainnet exposure and correct the verified inputs. |
+| Genesis hash mismatch | Wrong ceremony bundle/network; stop before advertising or serving the node. |
+| Height not advancing / lag growing | Check QUIC 49590/49594 UDP in both Azure and host firewall, advertised static IPs, clocks, bootstrap/trusted-peer configuration and consensus/epoch progress in logs. |
+| `eth_syncing=false` but reference gap remains | Treat it as behind. Use reference heights and common block hashes, not that flag alone. |
+| Backend healthy privately but public RPC fails | Check DNS -> frontend IP, certificate SAN/expiry, proxy service, frontend/probe NSG rules and backend membership. |
+| Backup refuses to run with one healthy node | Intended production safeguard. Restore the peer before taking the last source offline. |
+
+For support, share the public-only readiness JSON, versions, relevant reviewed
+service logs, chain/genesis hashes and peer/bootstrap symptoms. Keep private keys,
+network seeds, passphrases and Key Vault secret values out of support messages.
+
+## Deploy an initial observer into a new, empty resource group
 
 Copy `infra/pool/mainnet-node.env.example` to a private local environment file
 such as `.env.observer-mainnet-1`. Set the administrator CIDR, SSH key paths and a
-unique BLS passphrase. The sample uses the existing experimental D4s_v6 and two
-512 GiB Premium SSD v2 disks. Telcoin's public RPC sizing guidance is larger,
+unique BLS passphrase. The sample uses D4s_v6; the network profile starts two
+50 GiB Premium SSD v2 disks with automatic growth. Telcoin's public RPC sizing guidance is larger,
 including at least 2 TB storage. Choose capacity and performance for the expected
 mainnet load before deploying publicly.
 
@@ -66,6 +206,10 @@ mainnet-specific public load balancer, certificate issuer and hostname setup;
 Adiri's DNS zones, vault and certificate configuration are network-specific.
 
 ## Fresh database upgrade
+
+The generic rollout below creates new identities/IPs. It is not an approved
+maintenance path for the identity-pinned pre-genesis mainnet hosts above. Those
+hosts require a separate identity-preserving migration/recovery procedure.
 
 The management panel operation **Replace nodes with fresh databases** accepts a
 release tag. It dispatches `fresh-tag` through the existing approval workflow.
