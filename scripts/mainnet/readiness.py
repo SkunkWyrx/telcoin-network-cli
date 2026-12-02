@@ -36,6 +36,8 @@ try:
   'node_info_sha256':hashlib.sha256(Path('/var/lib/telcoin/node-info.yaml').read_bytes()).hexdigest(),
   'service_state':output(['systemctl','is-active',service]),
   'service_enabled':output(['systemctl','is-enabled',service]),
+  'service_restarts':output(['systemctl','show','-p','NRestarts','--value',service]),
+  'service_exit_status':output(['systemctl','show','-p','ExecMainStatus','--value',service]),
   'containers_present':bool(output(['docker','ps','-aq','--filter','name=^/telcoin-observer$'])),
   'runtime_config_present':any(Path('/etc/telcoin',p).exists() for p in ['image.conf','observer.env']),
   'dormant_runtime_installed':Path('/usr/local/sbin/telcoin-start-prepared').is_file() and Path('/etc/telcoin/mainnet-runtime.json').is_file(),

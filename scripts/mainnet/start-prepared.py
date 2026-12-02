@@ -40,7 +40,11 @@ def main():
     assert secret and '\n' not in secret and '\r' not in secret
     args = ['docker', 'run', '--rm', '--pull=never', '--name', 'telcoin-observer', '--network', 'host',
             '--user', '0:0', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--read-only',
-            '--tmpfs', '/tmp:rw,nosuid,nodev,size=256m', '-i']
+            '--tmpfs', '/tmp:rw,nosuid,nodev,size=256m', '-i',
+            # Azure maps the static public IP to a private NIC. Bind locally;
+            # advertise the unchanged public endpoints from node-info.yaml.
+            '--env', 'PRIMARY_LISTENER_MULTIADDR=/ip4/0.0.0.0/udp/49590/quic-v1',
+            '--env', 'WORKER_LISTENER_MULTIADDR=/ip4/0.0.0.0/udp/49594/quic-v1']
     for name in ('', '/db', '/consensus-db', '/static_files', '/node-keys'):
         path = '/var/lib/telcoin' + name
         args += ['--mount', 'type=bind,src=' + path + ',dst=' + path + (',readonly' if name == '/node-keys' else '')]

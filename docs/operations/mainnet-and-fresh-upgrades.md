@@ -116,7 +116,13 @@ installer, or use `bootstrap.py` against this nonempty resource group.
    this node's original pinned Key Vault passphrase version into memory, passes
    it over stdin, and mounts the existing key directory read-only. Missing keys
    or mounts fail startup instead of triggering key generation. Logs go to
-   journald rather than the read-only container filesystem.
+   journald rather than the read-only container filesystem. The Docker launcher
+   sets `PRIMARY_LISTENER_MULTIADDR=/ip4/0.0.0.0/udp/49590/quic-v1` and
+   `WORKER_LISTENER_MULTIADDR=/ip4/0.0.0.0/udp/49594/quic-v1`. Azure assigns the
+   private NIC address locally; the static public peer IP is a NAT mapping.
+   These local listener overrides preserve the advertised public endpoints in
+   the original node-info file. Without them v1.0.0 defaults to binding the
+   advertised public IP and exits with `Cannot assign requested address`.
 3. Activate node 1 privately and verify its identity is unchanged, it unlocks its
    existing keys, serves chain 731, and has the ceremony's genesis hash. Activate
    node 2 in place and perform the same checks. Verify each follows consensus and
@@ -333,6 +339,7 @@ and `eth_syncing` are diagnostic fields, not sufficient proof of consensus sync.
 | Identity/IP fingerprint mismatch | Stop activation. Compare the ceremony public exports and locked IPs. Recover the original identity from its protected backup instead of generating a replacement. |
 | `TPM device is unavailable` | Check Azure Trusted Launch/vTPM configuration and guest `/dev/tpmrm0`. Preserve existing identity files; complete the reviewed security upgrade before activation. |
 | Key/passphrase unlock failure | Stop retries that might replace files. Check the node's own vault access and matching backup/secret versions on-host; do not print passphrases or private seeds. |
+| `Cannot assign requested address (os error 99)` at P2P startup | Verify the launcher provides the primary/worker wildcard listener overrides above. Keep the original public advertised addresses and keys. Do not add the node public IP to the NIC or regenerate identities. |
 | RPC unavailable after activation | Check the selected service unit, required mounts, disk free space, image-pull/auth status and its journal. Keep public readiness disabled until repaired. |
 | Chain ID `2017` instead of `731` | Wrong runtime/configuration or reference. Stop mainnet exposure and correct the verified inputs. |
 | Genesis hash mismatch | Wrong ceremony bundle/network; stop before advertising or serving the node. |

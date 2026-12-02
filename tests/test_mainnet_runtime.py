@@ -95,6 +95,8 @@ class MainnetRuntimeTests(unittest.TestCase):
         self.assertIn('type=bind,src=/var/lib/telcoin/node-keys,dst=/var/lib/telcoin/node-keys,readonly', command)
         self.assertIn('stdin', command)
         self.assertNotIn('keytool', command)
+        self.assertIn('PRIMARY_LISTENER_MULTIADDR=/ip4/0.0.0.0/udp/49590/quic-v1', command)
+        self.assertIn('WORKER_LISTENER_MULTIADDR=/ip4/0.0.0.0/udp/49594/quic-v1', command)
         process.stdin.write.assert_called_once_with(b'disposable-test-passphrase\n')
 
     def test_activation_defaults_to_no_changes(self):
