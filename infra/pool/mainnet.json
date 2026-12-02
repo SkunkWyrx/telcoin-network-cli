@@ -9,11 +9,9 @@
   "repository": "telcoin-observer/mainnet",
   "git_repository": "https://github.com/Telcoin-Association/telcoin-network.git",
   "features": "",
-  "reference_rpc": "",
   "chain_id": "0x2db",
-  "max_lag": 3,
-  "poll_seconds": 10,
-  "health_ttl_seconds": 30,
+  "poll_seconds": 5,
+  "health_ttl_seconds": 20,
   "upgrade_timeout_seconds": 86400,
   "ready_samples": 3,
   "drain_seconds": 30,
@@ -46,5 +44,8 @@
     "auto_grow": true,
     "threshold_percent": 75,
     "increment_gb": 50
-  }
+  },
+  "readiness_mode": "native-consensus",
+  "max_consensus_lag": 50,
+  "genesis_hash": "0xbcda51a48a207f5571427193848b15ed4c07e38c8a45e773f2e91eb6ba36641e"
 }

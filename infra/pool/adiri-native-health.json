@@ -1,0 +1,15 @@
+{
+  "chain_id": 2017,
+  "genesis_hash": "0x3577ee7223cf0d9a1da1293fd12a47e0e45bb97afcd0427bccd4954cb704baef",
+  "local_rpc": "http://127.0.0.1:8545",
+  "metrics_url": "http://127.0.0.1:9101/metrics",
+  "network_health_url": "http://127.0.0.1:8080/health/network",
+  "max_consensus_lag": 50,
+  "gossip_fresh_seconds": 60,
+  "poll_seconds": 5,
+  "health_ttl_seconds": 20,
+  "ready_samples": 3,
+  "unready_samples": 2,
+  "handoff_seconds": 30,
+  "coordinator": "adiri-observer-small-c6f2b82d"
+}

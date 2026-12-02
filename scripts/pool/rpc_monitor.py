@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 from health import rpc
 
 PUBLIC = 'https://rpc-adiri.oprail.com'
-REFERENCE = 'https://rpc.adiri.tel'
+PROFILE = Path('/etc/oprail-observers/adiri/pool.json')
 CHAIN = 2017
 STATE = Path('/var/lib/oprail-rpc-monitor/state.json')
 RESOURCE = ('/subscriptions/8a149d4d-c52a-4432-929e-de754584e269'
@@ -24,17 +24,36 @@ def head(endpoint):
     return int(rpc(endpoint, 'eth_blockNumber'), 16)
 
 
+def native_ready():
+    from fleet import Fleet
+    from native_health import fetch
+    config=json.loads(PROFILE.read_text())
+    if config['network']!='adiri':raise ValueError('Adiri monitor requires its own profile')
+    fleet=Fleet(config)
+    policy=json.loads((Path(__file__).resolve().parents[2]/'infra/pool/adiri-native-health.json').read_text())
+    healthy=[]
+    for node in fleet.c['nodes']:
+        try:
+            nic=fleet.az('network','nic','show','-g',config['resource_group'],'-n',node['name']+'-nic')
+            status=json.loads(fetch('http://'+nic['ipConfigurations'][0]['privateIPAddress']+':9090/status'))
+            healthy.append(status.get('source')=='native-consensus' and status.get('ready') is True
+                           and status.get('chain_id')==CHAIN and status.get('genesis_hash')==policy['genesis_hash']
+                           and not status.get('sample_stale'))
+        except Exception:healthy.append(False)
+    return any(healthy)
+
+
 def sample():
     try:
-        current = head(PUBLIC)
+        head(PUBLIC)
     except Exception as error:
         logging.warning('Public Adiri RPC failed: %s', type(error).__name__)
         return {'OutageIncident': True}
     signals = {'OutageIncident': False}
     try:
-        signals['LagIncident'] = head(REFERENCE) - current >= 5
+        signals['LagIncident'] = not native_ready()
     except Exception as error:
-        logging.warning('Reference Adiri RPC failed: %s', type(error).__name__)
+        logging.warning('Native Adiri health unavailable: %s', type(error).__name__)
     return signals
 
 

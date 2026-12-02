@@ -24,6 +24,7 @@ keys = {
 if c['network'] == 'mainnet' and any(key not in c for key in keys):
     raise SystemExit('Mainnet requires an explicit topology for every network parameter')
 parameters = {target: c[key] for key, target in keys.items() if key in c}
+parameters['readinessPath'] = '/public-readyz' if c['network'] == 'mainnet' or c.get('readiness_mode') == 'native-consensus' else '/readyz'
 parameters['privateDnsName'] = c.get('private_dns_name', '')
 with tempfile.NamedTemporaryFile('w', suffix='.json') as file:
     json.dump({'parameters': {key: {'value': value} for key, value in parameters.items()}}, file)

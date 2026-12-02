@@ -1,0 +1,15 @@
+{
+  "chain_id": 731,
+  "genesis_hash": "0xbcda51a48a207f5571427193848b15ed4c07e38c8a45e773f2e91eb6ba36641e",
+  "local_rpc": "http://127.0.0.1:8545",
+  "metrics_url": "http://127.0.0.1:9101/metrics",
+  "network_health_url": "http://127.0.0.1:8080/health/network",
+  "max_consensus_lag": 50,
+  "gossip_fresh_seconds": 60,
+  "poll_seconds": 5,
+  "health_ttl_seconds": 20,
+  "ready_samples": 3,
+  "unready_samples": 2,
+  "handoff_seconds": 30,
+  "coordinator": "mainnet-observer-1"
+}

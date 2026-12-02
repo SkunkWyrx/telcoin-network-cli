@@ -14,7 +14,8 @@ param subscriptionId string = subscription().subscriptionId
 param observerResourceGroup string = 'oprail-observer-${network}'
 param loadBalancerName string
 param publicLoadBalancerName string
-param referenceRpc string
+@description('Deprecated compatibility input; native health does not query an external RPC.')
+param referenceRpc string = ''
 param chainId string
 param managementSubnetId string
 param registryServer string
@@ -89,7 +90,6 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
             { name: 'Fleet__ResourceGroup', value: observerResourceGroup }
             { name: 'Fleet__LoadBalancer', value: loadBalancerName }
             { name: 'Fleet__PublicLoadBalancer', value: publicLoadBalancerName }
-            { name: 'Fleet__ReferenceRpc', value: referenceRpc }
             { name: 'Fleet__ChainId', value: chainId }
             { name: 'Operations__Repository', value: githubRepository }
             { name: 'Operations__Enabled', value: 'false' }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Certbot DNS-01 hook limited to the Adiri public RPC challenge zones."""
+"""Certbot DNS-01 hook limited to the OpRail public RPC challenge zones."""
 import json
 import os
 import re
@@ -12,6 +12,7 @@ from urllib.request import Request, urlopen
 DNS_SUFFIXES = {
     "adiri-orbs.oprail.com": "08",
     "rpc-adiri.oprail.com": "05",
+    "rpc.oprail.com": "09",
 }
 BASE = "https://management.azure.com"
 
@@ -79,8 +80,9 @@ def main():
     suffix = DNS_SUFFIXES[host]
     servers = tuple(f"ns{i}-{suffix}.azure-dns.{tld}"
                     for i, tld in enumerate(("com", "net", "org", "info"), 1))
+    group = "oprail-observer-mainnet" if host == "rpc.oprail.com" else "oprail-observer-adiri"
     record = (BASE + "/subscriptions/8a149d4d-c52a-4432-929e-de754584e269"
-              "/resourceGroups/oprail-observer-adiri/providers/Microsoft.Network"
+              f"/resourceGroups/{group}/providers/Microsoft.Network"
               f"/dnsZones/{zone}/TXT/@?api-version=2018-05-01")
     token = identity_token()
     if mode == "cleanup":

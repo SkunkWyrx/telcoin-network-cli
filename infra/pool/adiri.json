@@ -13,11 +13,9 @@
   "repository": "telcoin-observer/adiri",
   "git_repository": "https://github.com/Telcoin-Association/telcoin-network.git",
   "features": "adiri",
-  "reference_rpc": "https://rpc.adiri.tel",
   "chain_id": "0x7e1",
-  "max_lag": 3,
-  "poll_seconds": 10,
-  "health_ttl_seconds": 30,
+  "poll_seconds": 5,
+  "health_ttl_seconds": 20,
   "upgrade_timeout_seconds": 7200,
   "ready_samples": 3,
   "drain_seconds": 30,
@@ -36,9 +34,9 @@
   "api_cidr": "10.51.0.0/16",
   "nodes": [
     {
-      "name": "telcoin-observer-vm-1",
+      "name": "adiri-observer-small-c6f2b82d",
       "ordinal": 1,
-      "host": "adiri-oprail-observer-1.centralus.cloudapp.azure.com"
+      "host": "adiri-observer-small-c6f2b82d.centralus.cloudapp.azure.com"
     }
   ],
   "private_rpc_source_cidrs": "10.51.0.0/16,10.52.2.0/27",
@@ -51,7 +49,7 @@
     "frontend": "20.12.235.224",
     "load_balancer": "adiri-observers-public",
     "public_ip_name": "adiri-observers-public-ip",
-    "issuer": "telcoin-observer-vm-1",
+    "issuer": "adiri-observer-small-c6f2b82d",
     "vault": "oprail-adiri-rpc-tls",
     "secret": "adiri-rpc-cert-bundle",
     "proxy_image": "nginx@sha256:583b7f2fce1cdb8da5ad5c39ebd3c33b98b87d493190e548bdee1fa8c619c311",
@@ -88,5 +86,8 @@
   "backup_mode": "temporary-observer",
   "backup_max_age_hours": 24,
   "backup_helper_timeout_seconds": 7200,
-  "prune_recovery_snapshots": true
+  "prune_recovery_snapshots": true,
+  "readiness_mode": "native-consensus",
+  "max_consensus_lag": 50,
+  "genesis_hash": "0x3577ee7223cf0d9a1da1293fd12a47e0e45bb97afcd0427bccd4954cb704baef"
 }

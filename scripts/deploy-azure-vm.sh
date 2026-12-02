@@ -77,7 +77,7 @@ fi
 export EXISTING_SUBNET_ID="${EXISTING_SUBNET_ID:-}" BACKEND_POOL_ID="${BACKEND_POOL_ID:-}"
 export PRIVATE_RPC_SOURCE_CIDRS="${PRIVATE_RPC_SOURCE_CIDRS:-}"
 export ACR_RESOURCE_GROUP="${ACR_RESOURCE_GROUP:-$RG}"
-export EXPECTED_CHAIN_ID="${EXPECTED_CHAIN_ID:-}" NETWORK_RPC_URL="${NETWORK_RPC_URL:-https://rpc.adiri.tel}"
+export EXPECTED_CHAIN_ID="${EXPECTED_CHAIN_ID:-}" NETWORK_RPC_URL=""
 [[ -z "$BACKEND_POOL_ID" || -n "$EXPECTED_CHAIN_ID" ]] || { echo 'Pool nodes require EXPECTED_CHAIN_ID' >&2; exit 1; }
 
 FQDN="${VM_DNS_LABEL}.${LOCATION}.cloudapp.azure.com"
@@ -85,6 +85,7 @@ CHAIN="${CHAIN:-adiri}"
 case "$CHAIN" in
   adiri) NETWORK_FEATURES=adiri ;;
   mainnet)
+    export NETWORK_RPC_URL=''
     NETWORK_FEATURES=''
     if [[ "${SKIP_IMAGE_BUILD:-false}" != true && "$GIT_TAG" == *adiri* ]]; then
       echo 'Mainnet requires a mainnet release tag or an explicit commit with GIT_TAG empty.' >&2; exit 1

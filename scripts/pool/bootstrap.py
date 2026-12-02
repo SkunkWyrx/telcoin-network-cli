@@ -17,11 +17,16 @@ def validate_release(network, tag):
         raise ValueError('Choose a stable release tag for the configured network')
 
 
-def bootstrap(config, env_file, tag, reference, apply=False):
+def bootstrap(config, env_file, tag, reference=None, apply=False):
     validate_release(config['network'], tag)
-    if not reference.startswith('https://'):
-        raise ValueError('Provide an independent HTTPS RPC for this network')
-    config = dict(config, reference_rpc=reference)
+    if config['network']=='mainnet' or config.get('readiness_mode')=='native-consensus':
+        if reference:raise ValueError('This network uses native consensus health; do not provide an external reference')
+        if int(str(config['chain_id']),0)!=(731 if config['network']=='mainnet' else 2017):raise ValueError('Unexpected network chain ID')
+        config=dict(config,readiness_mode='native-consensus')
+        config.pop('reference_rpc',None)
+    else:
+        if not reference or not reference.startswith('https://'):raise ValueError('Provide an independent HTTPS RPC for Adiri')
+        config=dict(config,reference_rpc=reference)
     fleet = Fleet(config, apply=apply)
     with (fleet.state / 'operation.lock').open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -34,7 +39,7 @@ def bootstrap(config, env_file, tag, reference, apply=False):
         if not apply:
             print('Release:', tag, 'Reference:', reference, 'Chain:', config['chain_id'])
             return
-        if int(rpc(reference, 'eth_chainId'), 16) != int(str(config['chain_id']), 0):
+        if config.get('readiness_mode')!='native-consensus' and int(rpc(reference, 'eth_chainId'), 16) != int(str(config['chain_id']), 0):
             raise ValueError('Reference RPC belongs to a different network; no resources created')
         for group in (config['resource_group'], config['api_resource_group']):
             if fleet.az('group', 'exists', '-n', group):
@@ -66,7 +71,7 @@ def main():
     parser.add_argument('--config', required=True)
     parser.add_argument('--env-file', required=True)
     parser.add_argument('--release-tag', required=True)
-    parser.add_argument('--reference-rpc', required=True)
+    parser.add_argument('--reference-rpc', help='Adiri only; mainnet uses native consensus readiness')
     parser.add_argument('--apply', action='store_true')
     args = parser.parse_args()
     bootstrap(json.loads(Path(args.config).read_text()), args.env_file,

@@ -12,6 +12,8 @@ param apiAddressPrefix string = '10.51.0.0/16'
 param apiSubnetPrefix string = '10.51.0.0/23'
 // Empty until private DNS is explicitly requested; never touches public oprail.com.
 param privateDnsName string = ''
+@allowed(['/readyz', '/public-readyz'])
+param readinessPath string = '/readyz'
 
 resource observerVnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
   name: observerVnetName
@@ -63,7 +65,7 @@ resource lb 'Microsoft.Network/loadBalancers@2024-05-01' = {
     backendAddressPools: [{name: 'observers'}]
     probes: [{
       name: 'synced'
-      properties: {protocol: 'Http', port: 9090, requestPath: '/readyz', intervalInSeconds: 5, numberOfProbes: 2}
+      properties: {protocol: 'Http', port: 9090, requestPath: readinessPath, intervalInSeconds: 5, numberOfProbes: 2}
     }]
     loadBalancingRules: [for port in [8545, 8546]: {
       name: 'rpc-${port}'

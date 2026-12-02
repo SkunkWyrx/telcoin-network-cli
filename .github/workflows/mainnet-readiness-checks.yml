@@ -1,0 +1,20 @@
+name: Mainnet readiness checks
+on:
+  pull_request:
+    paths: ['scripts/mainnet/**', 'scripts/pool/native_health.py', 'scripts/pool/fleet.py', 'scripts/pool/bootstrap.py', 'scripts/pool/deploy-pool.py', 'infra/pool/main.bicep', 'infra/pool/mainnet*.json', 'infra/pool/native-readiness.service', 'infra/vm/render-cloud-init.py', 'scripts/deploy-azure-vm.sh', 'src/docker/entrypoint.sh', 'tests/test_native_consensus_health.py', 'infra/pool/mainnet-rpc-access.json', 'infra/pool/mainnet-rpc-proxy.json', 'tests/test_mainnet_*.py', 'infra/rpc-tls/acme-azure-dns.py', '.github/workflows/mainnet-readiness-checks.yml', 'docs/operations/mainnet-and-fresh-upgrades.md']
+  push:
+    branches: [main]
+    paths: ['scripts/mainnet/**', 'scripts/pool/native_health.py', 'scripts/pool/fleet.py', 'scripts/pool/bootstrap.py', 'scripts/pool/deploy-pool.py', 'infra/pool/main.bicep', 'infra/pool/mainnet*.json', 'infra/pool/native-readiness.service', 'infra/vm/render-cloud-init.py', 'scripts/deploy-azure-vm.sh', 'src/docker/entrypoint.sh', 'tests/test_native_consensus_health.py', 'infra/pool/mainnet-rpc-access.json', 'infra/pool/mainnet-rpc-proxy.json', 'tests/test_mainnet_*.py', 'infra/rpc-tls/acme-azure-dns.py', '.github/workflows/mainnet-readiness-checks.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m unittest discover -s tests -p 'test_*.py'
+      - run: python3 -m py_compile scripts/mainnet/*.py scripts/pool/native_health.py
+      - run: git diff --check

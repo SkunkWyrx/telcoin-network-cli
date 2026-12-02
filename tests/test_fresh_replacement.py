@@ -107,13 +107,37 @@ class BootstrapTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_release(network, tag)
 
-    def test_wrong_reference_chain_creates_no_resources(self):
-        with tempfile.TemporaryDirectory() as directory, patch('bootstrap.Fleet') as cls, patch('bootstrap.rpc', return_value='0x7e1'):
+    def test_mainnet_rejects_external_oracle_before_any_resource_calls(self):
+        with patch('bootstrap.Fleet') as fleet,patch('bootstrap.rpc') as rpc:
+            with self.assertRaisesRegex(ValueError,'native consensus'):
+                bootstrap({'network':'mainnet','chain_id':'0x2db'},'unused','v1.0.0','https://rpc.telcoin.network',True)
+            fleet.assert_not_called();rpc.assert_not_called()
+
+    def test_mainnet_preview_needs_no_external_oracle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fleet=Mock();fleet.state=Path(directory);fleet.c={'nodes':[]}
+            config={'network':'mainnet','chain_id':'0x2db','resource_group':'test','nodes':[]}
+            with patch('bootstrap.Fleet',return_value=fleet) as constructor,patch('bootstrap.rpc') as rpc,patch('builtins.print'):
+                bootstrap(config,'unused','v1.0.0')
+            self.assertEqual(constructor.call_args.args[0]['readiness_mode'],'native-consensus')
+            self.assertNotIn('reference_rpc',constructor.call_args.args[0])
+            rpc.assert_not_called();fleet.az.assert_not_called()
+
+    def test_native_adiri_preview_needs_no_external_rpc(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fleet=Mock();fleet.state=Path(directory);fleet.c={'nodes':[]}
+            config={'network':'adiri','chain_id':'0x7e1','resource_group':'adiri','nodes':[],'readiness_mode':'native-consensus'}
+            with patch('bootstrap.Fleet',return_value=fleet),patch('bootstrap.rpc') as rpc,patch('builtins.print'):
+                bootstrap(config,'unused','v0.17.0-adiri')
+            rpc.assert_not_called();fleet.az.assert_not_called()
+
+    def test_wrong_adiri_reference_chain_creates_no_resources(self):
+        with tempfile.TemporaryDirectory() as directory, patch('bootstrap.Fleet') as cls, patch('bootstrap.rpc', return_value='0x2db'):
             cls.return_value.state = Path(directory)
             cls.return_value.c = {'nodes': []}
             with self.assertRaisesRegex(ValueError, 'different network'):
-                bootstrap({'network': 'mainnet', 'chain_id': '0x2db', 'resource_group': 'mainnet'},
-                          'node.env', 'v1.0.0', 'https://reference.example', apply=True)
+                bootstrap({'network': 'adiri', 'chain_id': '0x7e1', 'resource_group': 'adiri'},
+                          'node.env', 'v1.0.0-adiri', 'https://reference.example', apply=True)
             cls.return_value.az.assert_not_called()
             cls.return_value.build.assert_not_called()
 
@@ -132,6 +156,7 @@ class FreshProvisioningTests(unittest.TestCase):
                        'storage': {'execution_size_gb': 50, 'consensus_size_gb': 50}}
                 f.az = Mock(return_value={'diskSizeGB': snapshot_size})
                 f.subnet_id, f.backend_id, f.wait_synced = Mock(return_value='subnet'), Mock(return_value='backend'), Mock()
+                f.install_health = Mock()
                 prefix = '/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/snapshots/'
                 pair = {'execution': prefix+'execution', 'consensus': prefix+'consensus'}
                 with patch('fleet.execute', side_effect=[json.dumps({'VM_NAME': 'new-node', 'VM_DNS_LABEL': 'new-node'}), '']) as execute, \
@@ -156,6 +181,7 @@ class FreshProvisioningTests(unittest.TestCase):
                    'reference_rpc': 'https://reference.example', 'nodes': [],
                    'compute': {'vm_size': 'Standard_D2s_v6'}, 'storage': {'iops': 3000}}
             f.subnet_id, f.backend_id, f.wait_synced = Mock(return_value='subnet'), Mock(return_value='backend'), Mock()
+            f.install_health = Mock()
             with patch.dict('os.environ', {'VM_SIZE': 'Standard_D4s_v6', 'DATA_DISK_IOPS': '5000'}), \
                  patch('fleet.execute', side_effect=[json.dumps({'VM_NAME': 'new-node', 'VM_DNS_LABEL': 'new-node'}), '']) as execute:
                 f.add(str(settings), IMAGE, fresh=True)
@@ -178,6 +204,7 @@ class FreshProvisioningTests(unittest.TestCase):
             f.subnet_id = Mock(return_value='subnet')
             f.backend_id = Mock(return_value='backend')
             f.wait_synced = Mock()
+            f.install_health = Mock()
             with patch('fleet.execute', side_effect=[json.dumps({'VM_NAME': 'new-node', 'VM_DNS_LABEL': 'new-node'}), '']) as execute:
                 f.add(str(settings), IMAGE, fresh=True)
                 env = execute.call_args_list[1].kwargs['env']

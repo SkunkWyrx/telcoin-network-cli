@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path
 import unittest
+import os
+import sys
 from unittest.mock import patch
 from urllib.error import HTTPError
 
@@ -15,6 +17,14 @@ def record(*values, etag='version1'):
 
 
 class ChallengeTests(unittest.TestCase):
+    def test_mainnet_cleanup_uses_its_own_resource_group_and_zone(self):
+        for host, group in [('rpc.oprail.com', 'oprail-observer-mainnet'),
+                            ('rpc-adiri.oprail.com', 'oprail-observer-adiri')]:
+            with self.subTest(host=host), patch.dict(os.environ, {'CERTBOT_IDENTIFIER': host, 'CERTBOT_VALIDATION': 'a'*43}), patch.object(sys, 'argv', ['hook', 'cleanup']), patch.object(dns, 'identity_token', return_value='token'), patch.object(dns, 'cleanup') as cleanup:
+                dns.main()
+                self.assertIn('/resourceGroups/'+group+'/', cleanup.call_args.args[0])
+                self.assertIn('/dnsZones/_acme-challenge.'+host+'/', cleanup.call_args.args[0])
+
     def test_auth_preserves_existing_challenge(self):
         with patch.object(dns, 'request', side_effect=[record('stale'), {}]) as arm:
             dns.update_challenge('url', 'token', 'new')
