@@ -36,8 +36,13 @@ try:
   'node_info_sha256':hashlib.sha256(Path('/var/lib/telcoin/node-info.yaml').read_bytes()).hexdigest(),
   'service_state':output(['systemctl','is-active',service]),
   'service_enabled':output(['systemctl','is-enabled',service]),
-  'containers_present':bool(output(['docker','ps','-aq'])),
+  'containers_present':bool(output(['docker','ps','-aq','--filter','name=^/telcoin-observer$'])),
   'runtime_config_present':any(Path('/etc/telcoin',p).exists() for p in ['image.conf','observer.env']),
+  'dormant_runtime_installed':Path('/usr/local/sbin/telcoin-start-prepared').is_file() and Path('/etc/telcoin/mainnet-runtime.json').is_file(),
+  'activation_approved':Path('/etc/telcoin/mainnet-activation-approved').exists(),
+  'staged_release_present':Path('/etc/telcoin/mainnet-releases/v1.0.0/release.json').is_file(),
+  'tls_certificate_present':Path('/etc/telcoin/rpc-tls/fullchain.pem').is_file(),
+  'proxy_service_state':output(['systemctl','is-active','telcoin-rpc-tls.service']),
   'mounts':{p:os.path.ismount(p) for p in paths},
   'identity_on_consensus_disk':os.stat('/var/lib/telcoin/node-keys').st_dev==os.stat('/mnt/telcoin-consensus').st_dev and os.stat('/mnt/telcoin-consensus').st_dev!=os.stat('/').st_dev,
   'key_files_private':all(p.is_file() and stat.S_IMODE(p.stat().st_mode)&0o077==0 for p in keys),
@@ -170,6 +175,11 @@ def main():
                             'dns_points_to_frontend':frontend in addresses}
     if not args.reference_rpc:
         report['launch_pending'].append('Approved independent reference RPC returning chain ID 731')
+    if not args.runtime and all(n['checks'].get('staged_release_present') and n['checks'].get('dormant_runtime_installed') for n in report['nodes']):
+        report['launch_pending'] = [
+            'Explicit post-genesis activation of the prepared v1.0.0 runtime',
+            'Approved independent reference RPC returning chain ID 731',
+            'Public DNS/TLS/load-balancer acceptance and mainnet monitoring']
     if args.runtime:
         report['launch_pending'] = ['Approved runtime/config provenance attestation', 'Public DNS/TLS/load-balancer and monitoring acceptance checks']
         if not args.reference_rpc:report['launch_pending'].append('Approved independent mainnet reference RPC')
