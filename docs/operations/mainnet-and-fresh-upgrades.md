@@ -137,6 +137,53 @@ Public DNS/TLS is not required just to follow genesis privately. Keep public
 service acceptance distinct from initial network participation. Do not enable
 mainnet automation solely because the hosts pass preflight.
 
+### Mainnet HTTPS source allowlist
+
+`rpc.oprail.com:443` is restricted at both backend NSGs. The approved partner
+addresses and deployment VPN are recorded by service in
+`infra/pool/mainnet-rpc-access.json` (28 public IPv4 hosts). The operator's current
+public IPv4 is a separate Azure-only `/32` rule and is not committed to Git.
+
+Allowed private sources are the planned API/indexer subnet `10.53.0.0/23` and
+observer subnet `10.54.0.0/24`. All other TCP 443 sources are explicitly denied,
+including unlisted private sources that Azure's default VNet rule would otherwise
+allow. Allows target only the shared floating frontend `172.202.58.13/32`, not
+individual observer IPs. P2P UDP 49590/49594, Azure probe ports, and existing
+private/raw-RPC restrictions are preserved. No `AzureCloud` blanket allow is used.
+
+Preview or reapply the policy to every current public-backend NSG:
+
+```bash
+python3 scripts/mainnet/rpc-firewall.py
+python3 scripts/mainnet/rpc-firewall.py --apply
+```
+
+When the operator's ISP changes their address, obtain their actual current public
+IPv4 and replace only that host entry:
+
+```bash
+python3 scripts/mainnet/rpc-firewall.py --operator-ip YOUR_PUBLIC_IPV4 --apply
+```
+
+Omitting `--operator-ip` preserves the existing operator rule. The script refuses
+broader operator entries and earlier unmanaged HTTPS allow rules. It discovers
+backend NICs from this mainnet load balancer, checks their mainnet ownership, and
+updates only its four HTTPS rules. No VM, disk, key, TLS or observer restart is
+involved. HTTPS preparation reapplies this policy before starting proxies. Changes
+to the partner list should update the JSON policy and reapply it.
+
+**The future indexer still needs network connectivity.** There are currently no
+mainnet VNet peerings, and the planned mainnet API VNet is not deployed. Private
+CIDR firewall entries alone do not establish routing. An indexer using the public
+RPC name may appear under its NAT/public outbound IP; provision a fixed egress
+address and add it explicitly, or establish a private network path and test its
+actual source. Do not substitute a subscription-wide or all-Azure IP allowance.
+
+Azure Network Watcher configuration diagnostics verified the operator, partner,
+VPN and planned private-source allows on both NICs, plus unlisted-source denies,
+public raw-RPC denial, and preserved P2P/probe allows. With observers stopped,
+public RPC response testing remains a post-genesis acceptance step.
+
 ### Commands for the prepared v1.0.0 hosts
 
 The staging commands below are **already applied** on December 2. They never

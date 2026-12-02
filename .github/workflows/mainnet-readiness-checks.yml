@@ -1,10 +1,10 @@
 name: Mainnet readiness checks
 on:
   pull_request:
-    paths: ['scripts/mainnet/**', 'tests/test_mainnet_*.py', 'infra/rpc-tls/acme-azure-dns.py', '.github/workflows/mainnet-readiness-checks.yml', 'docs/operations/mainnet-and-fresh-upgrades.md']
+    paths: ['scripts/mainnet/**', 'infra/pool/mainnet-rpc-access.json', 'tests/test_mainnet_*.py', 'infra/rpc-tls/acme-azure-dns.py', '.github/workflows/mainnet-readiness-checks.yml', 'docs/operations/mainnet-and-fresh-upgrades.md']
   push:
     branches: [main]
-    paths: ['scripts/mainnet/**', 'tests/test_mainnet_*.py', 'infra/rpc-tls/acme-azure-dns.py', '.github/workflows/mainnet-readiness-checks.yml']
+    paths: ['scripts/mainnet/**', 'infra/pool/mainnet-rpc-access.json', 'tests/test_mainnet_*.py', 'infra/rpc-tls/acme-azure-dns.py', '.github/workflows/mainnet-readiness-checks.yml']
 permissions:
   contents: read
 jobs:

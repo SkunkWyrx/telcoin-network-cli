@@ -124,6 +124,10 @@ def main():
     parser.add_argument('--issue-certificate',action='store_true',help='Requires public A/NS delegation; starts proxy sidecars only')
     args=parser.parse_args()
     if not args.apply:print('Prepare HTTPS/readiness on both existing hosts; observers remain masked. Add --issue-certificate after DNS delegation.');return
+    import subprocess,sys
+    # Apply the mainnet source policy before starting any new public proxy.
+    # Omitted --operator-ip preserves its existing Azure-only /32 rule.
+    subprocess.run([sys.executable,str(Path(__file__).with_name('rpc-firewall.py')),'--apply'],check=True)
     if args.issue_certificate:
         import socket,subprocess
         assert FRONTEND in {x[4][0] for x in socket.getaddrinfo(HOST,443,socket.AF_INET)},'A record not ready'
