@@ -439,7 +439,7 @@ sync
         env = dict(os.environ, ENV_FILE=str(Path(env_file).resolve()),
                    AZURE_SUBSCRIPTION_ID=self.c['subscription'], AZURE_RESOURCE_GROUP=self.c['resource_group'],
                    ACR_NAME=self.c['registry'], ACR_RESOURCE_GROUP=self.c['registry_resource_group'],
-                   CHAIN=self.c['network'], EXPECTED_CHAIN_ID=self.c['chain_id'], NETWORK_RPC_URL='' if self.c['network']=='mainnet' or self.c.get('readiness_mode')=='native-consensus' else self.c['reference_rpc'],
+                   CHAIN=self.c['network'], EXPECTED_CHAIN_ID=str(self.c['chain_id']), NETWORK_RPC_URL='' if self.c['network']=='mainnet' or self.c.get('readiness_mode')=='native-consensus' else self.c['reference_rpc'],
                    SKIP_IMAGE_BUILD='true', IMAGE_REPO=image.split('.azurecr.io/', 1)[1].split('@')[0], IMAGE_DIGEST=image.split('@')[1],
                    EXECUTION_SNAPSHOT_ID=pair.get('execution', ''), CONSENSUS_SNAPSHOT_ID=pair.get('consensus', ''),
                    EXISTING_SUBNET_ID=self.subnet_id(), BACKEND_POOL_ID=self.backend_id(),

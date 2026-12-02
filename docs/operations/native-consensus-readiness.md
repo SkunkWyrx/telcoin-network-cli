@@ -69,3 +69,22 @@ remaining sidecar to a one-node peer graph. Preserve the existing backup snapsho
 Update the trusted runner's network profile after merging so future lifecycle
 operations cannot reinstall the legacy checks. The management website release
 uses its existing GitHub approval gate and does not restart observers.
+
+## December 2 acceptance
+
+Adiri's existing temporary VM was uninitialized. It received its own on-host
+passphrase and keys, replayed its existing snapshot-derived data, and reached
+zero native consensus distance on the unchanged image. Its TLS and API-key policy
+were verified before public admission. The permanent observer then restarted
+once with a synced serving keeper and recovered strict native readiness at zero
+distance, retaining its original identity and image.
+
+The temporary VM, all its disks, NIC, public IP, NSG and identity role assignments
+were removed afterward. The permanent sidecar now has a one-node peer graph.
+Both private and public load-balancer probes use degraded-aware serving readiness.
+The management release succeeded through its normal approval gate; Azure reported
+zero lag and outage incident signals after deployment. Existing backup snapshots
+were retained. The on-demand runner profile was updated and its VM deallocated;
+the prior lifecycle-automation setting was restored. An existing failed-backup
+marker remains paused for separate operator review rather than claiming a backup
+was created by this migration.

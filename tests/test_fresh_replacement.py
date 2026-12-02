@@ -2,6 +2,7 @@ import copy
 import json
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -152,7 +153,7 @@ class FreshProvisioningTests(unittest.TestCase):
                 f.c = {'network': 'mainnet', 'pool': 'mainnet', 'subscription': 'sub',
                        'resource_group': 'rg', 'registry': 'registry', 'registry_resource_group': 'rg',
                        'repository': 'telcoin-observer/mainnet', 'location': 'centralus',
-                       'chain_id': '0x2db', 'reference_rpc': 'https://reference.example', 'nodes': [],
+                       'chain_id': 731, 'reference_rpc': 'https://reference.example', 'nodes': [],
                        'storage': {'execution_size_gb': 50, 'consensus_size_gb': 50}}
                 f.az = Mock(return_value={'diskSizeGB': snapshot_size})
                 f.subnet_id, f.backend_id, f.wait_synced = Mock(return_value='subnet'), Mock(return_value='backend'), Mock()
@@ -163,6 +164,8 @@ class FreshProvisioningTests(unittest.TestCase):
                      patch('builtins.print') as output:
                     f.add(str(settings), IMAGE, seed_pair=pair, serve_public=False)
                     env = execute.call_args_list[1].kwargs['env']
+                    child=subprocess.run([sys.executable,'-c','import os; print(os.environ["EXPECTED_CHAIN_ID"])'],env=env,capture_output=True,text=True,check=True)
+                    self.assertEqual(child.stdout.strip(),'731')
                     self.assertEqual(env['EXECUTION_DISK_SIZE_GB'], str(max(50, snapshot_size)))
                     self.assertEqual(env['CONSENSUS_DISK_SIZE_GB'], str(max(50, snapshot_size)))
                     notices = [str(c) for c in output.call_args_list if 'cannot shrink a restore' in str(c)]

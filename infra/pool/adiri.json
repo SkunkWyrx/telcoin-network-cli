@@ -36,7 +36,7 @@
     {
       "name": "adiri-observer-small-c6f2b82d",
       "ordinal": 1,
-      "host": "adiri-observer-small-c6f2b82d.centralus.cloudapp.azure.com"
+      "host": "oprail-adiri-observer-small-c6f2b82d.centralus.cloudapp.azure.com"
     }
   ],
   "private_rpc_source_cidrs": "10.51.0.0/16,10.52.2.0/27",
