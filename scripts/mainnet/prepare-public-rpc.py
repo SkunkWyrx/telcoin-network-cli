@@ -84,8 +84,18 @@ def invoke(name, script):
     return text
 
 
-def files(private_ip,leader):
+def render_proxy(private_ip,rate_limits_enabled=None):
     proxy=(ROOT/'infra/rpc-tls/nginx-public.conf.in').read_text().replace('@FRONTEND_IP@',FRONTEND).replace('@HOSTNAME@',HOST).replace('@BACKEND_IP@',private_ip)
+    if rate_limits_enabled is None:
+        rate_limits_enabled=json.loads((ROOT/'infra/pool/mainnet-rpc-proxy.json').read_text())['rate_limits_enabled']
+    if not rate_limits_enabled:
+        proxy='\n'.join(line for line in proxy.splitlines() if not line.lstrip().startswith(('limit_req_zone ','limit_req ','limit_req_status ')))+'\n'
+        proxy='# TEMPORARY 2026-12-02: mainnet request rate limits paused for onboarding.\n# Restore rate_limits_enabled in infra/pool/mainnet-rpc-proxy.json and gracefully reload.\n'+proxy
+    return proxy
+
+
+def files(private_ip,leader):
+    proxy=render_proxy(private_ip)
     service=(ROOT/'infra/rpc-tls/telcoin-rpc-tls.service.in').read_text().replace('@FRONTEND_IP@',FRONTEND)
     result={
         '/etc/telcoin/rpc-tls/nginx.conf':proxy,
@@ -118,16 +128,55 @@ def proxy_start_script():
             'systemctl is-enabled telcoin-observer.service || test "$(systemctl is-enabled telcoin-observer.service)" = masked\n')
 
 
+RELOAD_GUEST = r'''python3 - <<'RELOAD'
+import base64,hashlib,json,subprocess
+from pathlib import Path
+content=base64.b64decode(__CONTENT__)
+def run(*args):return subprocess.run(args,check=True,capture_output=True,text=True).stdout.strip()
+def state():return subprocess.run(['systemctl','is-active','telcoin-observer.service'],capture_output=True,text=True).stdout.strip()
+before=state()
+identity=hashlib.sha256(Path('/var/lib/telcoin/node-info.yaml').read_bytes()).hexdigest()
+assert identity==__FINGERPRINT__
+assert run('systemctl','is-active','telcoin-rpc-tls')=='active'
+path=Path('/etc/telcoin/rpc-tls/nginx.conf');old=path.read_bytes()
+backup=path.with_name('nginx.conf.before-rate-limit-pause-20261202')
+if not backup.exists():backup.write_bytes(old);backup.chmod(0o600)
+def install(data):
+ temp=path.with_name('nginx.conf.staging');temp.write_bytes(data);temp.chmod(0o644);temp.replace(path)
+try:
+ install(content)
+ run('docker','exec','telcoin-rpc-tls','nginx','-t','-c','/rpc-tls/nginx.conf')
+ run('systemctl','reload','telcoin-rpc-tls')
+except Exception:
+ install(old)
+ subprocess.run(['systemctl','reload','telcoin-rpc-tls'],capture_output=True)
+ raise
+assert state()==before
+assert hashlib.sha256(Path('/var/lib/telcoin/node-info.yaml').read_bytes()).hexdigest()==identity
+print(json.dumps({'config_reloaded':True,'rate_limits_enabled':any(line.lstrip().startswith('limit_req ') for line in content.decode().splitlines()),'observer_state_unchanged':before,'identity_unchanged':True}))
+RELOAD
+'''
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply',action='store_true')
-    parser.add_argument('--issue-certificate',action='store_true',help='Requires public A/NS delegation; starts proxy sidecars only')
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--issue-certificate',action='store_true',help='Requires public A/NS delegation; starts proxy sidecars only')
+    mode.add_argument('--reload-config',action='store_true',help='Gracefully reload proxy configuration only; never restart observers')
     args=parser.parse_args()
     if not args.apply:print('Prepare HTTPS/readiness on both existing hosts; observers remain masked. Add --issue-certificate after DNS delegation.');return
     import subprocess,sys
     # Apply the mainnet source policy before starting any new public proxy.
     # Omitted --operator-ip preserves its existing Azure-only /32 rule.
     subprocess.run([sys.executable,str(Path(__file__).with_name('rpc-firewall.py')),'--apply'],check=True)
+    if args.reload_config:
+        for name in readiness.EXPECTED:
+            nic=readiness.az('network','nic','show','-g',readiness.GROUP,'-n',name+'-nic')
+            content=base64.b64encode(render_proxy(nic['ipConfigurations'][0]['privateIPAddress']).encode()).decode()
+            script=RELOAD_GUEST.replace('__CONTENT__',repr(content)).replace('__FINGERPRINT__',repr(readiness.EXPECTED[name][1]))
+            invoke(name,script)
+        return
     if args.issue_certificate:
         import socket,subprocess
         assert FRONTEND in {x[4][0] for x in socket.getaddrinfo(HOST,443,socket.AF_INET)},'A record not ready'

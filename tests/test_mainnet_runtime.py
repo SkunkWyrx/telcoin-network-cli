@@ -98,15 +98,47 @@ class MainnetRuntimeTests(unittest.TestCase):
         process.stdin.write.assert_called_once_with(b'disposable-test-passphrase\n')
 
     def test_activation_defaults_to_no_changes(self):
-        with patch.object(sys, 'argv', ['activate', '--node', 'mainnet-observer-1', '--reference-rpc', 'https://reference.example']), patch.object(activate, 'rpc') as rpc, patch.object(activate.readiness, 'az') as azure, patch('builtins.print'):
+        with patch.object(sys, 'argv', ['activate', '--node', 'mainnet-observer-1', '--reference-rpc', 'https://reference.example']), patch.object(activate, 'sample_reference') as rpc, patch.object(activate.readiness, 'az') as azure, patch('builtins.print'):
             activate.main()
             rpc.assert_not_called()
             azure.assert_not_called()
 
     def test_adiri_reference_blocks_activation_before_guest_mutation(self):
-        with patch.object(sys, 'argv', ['activate', '--node', 'mainnet-observer-1', '--reference-rpc', 'https://reference.example', '--apply']), patch.object(activate, 'rpc', return_value='0x7e1'), patch.object(activate.readiness, 'az') as azure:
+        with patch.object(sys, 'argv', ['activate', '--node', 'mainnet-observer-1', '--reference-rpc', 'https://reference.example', '--apply']), patch.object(activate, 'sample_reference', return_value={'chain_id':2017}), patch.object(activate.readiness, 'az') as azure:
             with self.assertRaisesRegex(ValueError, 'not mainnet'): activate.main()
             azure.assert_not_called()
+
+    def test_reference_preflight_executes_on_selected_observer_and_propagates_firewall_errors(self):
+        expected={'error_type':'HTTPError','http_status':403}
+        result={'value':[{'message':'[stdout]\n'+json.dumps(expected)+'\n[stderr]\n'}]}
+        with patch.object(activate.readiness,'az',return_value=result) as azure:
+            self.assertEqual(activate.sample_reference('mainnet-observer-2','https://rpc.telcoin.network'),expected)
+        args=azure.call_args.args
+        self.assertEqual(args[:3],('vm','run-command','invoke'))
+        self.assertEqual(args[args.index('-n')+1],'mainnet-observer-2')
+        script=args[args.index('--scripts')+1]
+        self.assertIn('eth_blockNumber',script)
+        self.assertNotIn('systemctl',script)
+        compile(script.split("<<'REFERENCE'\n",1)[1].rsplit('\nREFERENCE',1)[0],'<guest>','exec')
+
+    def test_reference_error_blocks_authorization_and_activation(self):
+        with patch.object(sys,'argv',['activate','--node','mainnet-observer-1','--reference-rpc','https://reference.example','--apply']),patch.object(activate,'sample_reference',return_value={'error_type':'HTTPError','http_status':403}),patch.object(activate.readiness,'az') as azure:
+            with self.assertRaisesRegex(ValueError,'cannot query reference'):activate.main()
+            azure.assert_not_called()
+
+    def test_mainnet_rate_pause_is_reversible_and_does_not_change_adiri_template(self):
+        paused=public.render_proxy('10.54.0.11')
+        self.assertNotIn('limit_req ',paused)
+        self.assertNotIn('limit_req_zone ',paused)
+        self.assertIn('TEMPORARY 2026-12-02',paused)
+        self.assertIn('client_max_body_size 1m;',paused)
+        self.assertIn('proxy_read_timeout 60s;',paused)
+        restored=public.render_proxy('10.54.0.11',True)
+        self.assertIn('rate=30r/s;',restored)
+        self.assertIn('rate=200r/s;',restored)
+        self.assertIn('burst=60 nodelay;',restored)
+        self.assertIn('burst=400 nodelay;',restored)
+        self.assertIn('limit_req zone=rpc_client',(public.ROOT/'infra/rpc-tls/nginx-public.conf.in').read_text())
 
     def test_guest_programs_compile_and_dormant_unit_has_independent_gate(self):
         for module, marker, replacements in [(stage, 'STAGE', {'__RELEASE__':repr(stage.RELEASE), '__SIGNERS__':repr(stage.SIGNERS), '__FINGERPRINT__':repr('a'*64)}), (prepare, 'PREPARE', {'__PAYLOAD__':repr({'config':{}})}), (public, 'PUBLIC', {'__PAYLOAD__':repr({})})]:
@@ -114,6 +146,8 @@ class MainnetRuntimeTests(unittest.TestCase):
             for key, value in replacements.items(): source = source.replace(key, value)
             compile(source.split("<<'"+marker+"'\n", 1)[1].rsplit('\n'+marker, 1)[0], '<guest>', 'exec')
         self.assertIn('ConditionPathExists=/etc/telcoin/mainnet-activation-approved', prepare.UNIT)
+        script=public.RELOAD_GUEST.replace('__CONTENT__',repr('cHVibGlj')).replace('__FINGERPRINT__',repr('a'*64))
+        compile(script.split("<<'RELOAD'\n",1)[1].rsplit('\nRELOAD',1)[0],'<reload-guest>','exec')
 
     def test_nginx_validation_uses_host_addresses_before_starting_proxy(self):
         script = public.proxy_start_script()

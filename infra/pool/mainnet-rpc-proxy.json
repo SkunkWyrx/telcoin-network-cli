@@ -1,0 +1,5 @@
+{
+  "rate_limits_enabled": false,
+  "temporary_note": "2026-12-02: Request rate limits temporarily disabled at the operator's request for mainnet onboarding. Review and explicitly re-enable after onboarding; no automatic expiry is configured. The source-IP firewall, 1 MiB body limit and 60-second upstream read timeout remain in force.",
+  "restore_note": "Set rate_limits_enabled to true and run scripts/mainnet/prepare-public-rpc.py --apply --reload-config to restore the shared template limits: 30 requests/sec/IP, burst 60; 200 requests/sec/backend, burst 400."
+}

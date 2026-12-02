@@ -247,10 +247,65 @@ az vm run-command invoke -g oprail-observer-mainnet -n mainnet-observer-1 \
 
 Do not wipe databases or regenerate identity keys as a troubleshooting step.
 Renewal runs twice daily on observer 1; both nodes pull updated TLS material every
-30 minutes. Mainnet's initial proxy rate limits are 30 requests/sec/client with
-burst 60, and 200 requests/sec/backend with burst 400. API-key tiers and independent
-mainnet alerting require separate provisioning; Adiri credentials/alerts are not
-reused automatically.
+30 minutes. Mainnet request-rate limits are **temporarily disabled as of December 2, 2026**
+for onboarding, at the operator's request. The dated note and switch are in
+`infra/pool/mainnet-rpc-proxy.json`; there is no automatic expiry. Source-IP
+firewall restrictions, the 1 MiB request-body cap, and 60-second upstream read
+timeout remain. Adiri retains its existing rate limits. To restore mainnet's
+30 requests/sec/IP (burst 60) and 200 requests/sec/backend (burst 400), set
+`rate_limits_enabled` to `true`, then gracefully reload only the proxies:
+
+```bash
+python3 scripts/mainnet/prepare-public-rpc.py --apply --reload-config
+```
+
+This validates NGINX configuration, restores the previous file if reload fails,
+and preserves the observer process state and original identity. It does not
+restart or activate observers. API-key tiers and independent mainnet alerting
+require separate provisioning; Adiri credentials/alerts are not reused
+automatically.
+
+### Reference RPC firewall and source addresses
+
+The mainnet per-node readiness service, `readiness.py --runtime`, and the
+activation command's preliminary chain/genesis probe all query the reference
+**from the selected observer VM**, using Azure Run Command where appropriate.
+Grant's upstream allowlist should contain these static egress IPv4 addresses:
+
+| Observer | Upstream RPC source IPv4 |
+| --- | --- |
+| `mainnet-observer-1` | `172.202.91.52` |
+| `mainnet-observer-2` | `20.9.67.253` |
+
+On December 2, direct on-VM egress checks confirmed both addresses above.
+At that check, `rpc.telcoin.network` had no A/AAAA answers and both VMs reported
+`No address associated with hostname`; reference height and firewall reachability
+could not yet be validated. Telcoin must make the intended reference hostname
+resolvable before activation. This is separate from the two-IP allowlist.
+
+The shared inbound load-balancer IP `172.202.58.13` is not the source of these
+outbound probes. The activation preflight previously queried from the workstation;
+it now runs on-host, so no developer workstation or GitHub-hosted runner address
+is needed for that path. The node services remain masked until explicit launch.
+The reference URL in node readiness configuration is installed during activation;
+standby hosts are not yet polling mainnet through that configuration.
+
+Before activation, test reference access and optionally verify each VM's public
+egress address without starting any observer:
+
+```bash
+python3 scripts/mainnet/check-reference.py \
+  --reference-rpc https://rpc.telcoin.network --check-egress
+```
+
+The egress option queries `api.ipify.org` directly from the VM. The checker reports
+upstream HTTP/network failures, chain ID, block height and genesis hash. It exits
+nonzero if chain ID is not 731 or the expected egress address does not match.
+An upstream firewall error must be resolved before activation; do not whitelist
+broad Azure IP ranges to work around it. A future independent mainnet management
+or monitoring app would need its own fixed outbound IP allowlisted if it calls the
+reference directly. The existing independent Adiri monitor uses `rpc.adiri.tel`
+and is separate from this mainnet setup.
 
 ### After activation: one diagnostic command
 
