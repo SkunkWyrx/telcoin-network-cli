@@ -141,7 +141,7 @@ mainnet automation solely because the hosts pass preflight.
 
 `rpc.oprail.com:443` is restricted at both backend NSGs. The approved partner
 addresses and deployment VPN are recorded by service in
-`infra/pool/mainnet-rpc-access.json` (28 public IPv4 hosts). The operator's current
+`infra/pool/mainnet-rpc-access.json` (31 public IPv4 hosts). The operator's current
 public IPv4 is a separate Azure-only `/32` rule and is not committed to Git.
 
 Allowed private sources are the planned API/indexer subnet `10.53.0.0/23` and
