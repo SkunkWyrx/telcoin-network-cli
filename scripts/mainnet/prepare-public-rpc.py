@@ -108,6 +108,16 @@ def files(private_ip,leader):
     return result
 
 
+def proxy_start_script():
+    # nginx -t opens the configured listen sockets. The validation container
+    # therefore needs the same host network and floating frontend IP as the unit.
+    return ('set -e\npython3 /etc/telcoin/cert-sync.py pull\n'
+            '/usr/sbin/ip address replace '+FRONTEND+'/32 dev lo\n'
+            'docker run --rm --network host --entrypoint nginx -v /etc/telcoin/rpc-tls:/rpc-tls:ro nginx:stable -t -c /rpc-tls/nginx.conf\n'
+            'systemctl enable --now telcoin-rpc-tls.service oprail-rpc-cert-sync.timer\n'
+            'systemctl is-enabled telcoin-observer.service || test "$(systemctl is-enabled telcoin-observer.service)" = masked\n')
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply',action='store_true')
@@ -121,7 +131,7 @@ def main():
         assert {line.rstrip('.') for line in ns.splitlines()}==NAMESERVERS,'ACME NS delegation not ready'
         invoke('mainnet-observer-1','set -e\ncertbot certonly --manual --preferred-challenges dns --manual-auth-hook "/usr/local/sbin/oprail-acme-dns auth" --manual-cleanup-hook "/usr/local/sbin/oprail-acme-dns cleanup" --deploy-hook /etc/telcoin/acme/mainnet-deploy.sh --non-interactive --agree-tos --email arie@oprail.com --cert-name mainnet-rpc -d '+HOST+' '+CERT_ARGS+'\nsystemctl enable --now oprail-rpc-renew.timer\n')
         for name in readiness.EXPECTED:
-            invoke(name,'set -e\npython3 /etc/telcoin/cert-sync.py pull\ndocker run --rm --network none -v /etc/telcoin/rpc-tls:/rpc-tls:ro nginx:stable nginx -t -c /rpc-tls/nginx.conf\nsystemctl enable --now telcoin-rpc-tls.service oprail-rpc-cert-sync.timer\nsystemctl is-enabled telcoin-observer.service || test "$(systemctl is-enabled telcoin-observer.service)" = masked\n')
+            invoke(name,proxy_start_script())
         return
     for index,name in enumerate(readiness.EXPECTED):
         nic=readiness.az('network','nic','show','-g',readiness.GROUP,'-n',name+'-nic')

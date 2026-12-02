@@ -40,8 +40,8 @@ until supplied to bootstrap.
 ## December 2 genesis: the two existing OpRail observers
 
 Readiness refreshed December 2, 2026. **The v1.0.0 runtime and HTTPS sidecar configuration are staged; observer
-services remain masked and no activation marker exists. DNS, TLS issuance and
-post-genesis acceptance are separate gates.**
+services remain masked and no activation marker exists. DNS and TLS are prepared;
+post-genesis RPC acceptance and mainnet monitoring remain separate gates.**
 
 | Resource | Prepared value |
 | --- | --- |
@@ -51,7 +51,7 @@ post-genesis acceptance are separate gates.**
 | Each VM | D4s_v6, 4 vCPU / 16 GiB RAM |
 | Each node's data disks | Two 50 GiB Premium SSD v2 disks, 5,000 IOPS / 125 MB/s each |
 | Public RPC load-balancer IP | `172.202.58.13` |
-| Canonical public RPC name | `rpc.oprail.com`; no A record at the audit |
+| Canonical public RPC name | `rpc.oprail.com`, A record verified at `172.202.58.13` |
 | Service state | Hosts running; Telcoin service masked/inactive; no runtime containers |
 | Identity custody | Persistent consensus SSD, matching public exports, enabled per-node Key Vault passphrase/identity backups |
 
@@ -124,8 +124,8 @@ installer, or use `bootstrap.py` against this nonempty resource group.
 4. For public RPC, configure DNS to the **load-balancer IP**, issue/sync the
    matching certificate, install proxy/readiness rules, rate-limit/API-key policy
    and mainnet monitoring. For the proposed name, the A record is `rpc` ->
-   `172.202.58.13`. Neither `rpc.oprail.com` nor `rpc-mainnet.oprail.com` resolved at
-   the audit. Test each backend separately before accepting public traffic. The
+   `172.202.58.13`. DNS and TLS for `rpc.oprail.com` are now prepared;
+   `rpc-mainnet.oprail.com` is not used. Test each backend separately before accepting public traffic. The
    mainnet management/monitoring runtime and operations runner are also still
    required; Adiri's hardcoded monitoring scope does not cover mainnet.
 5. Once both observers are synced and serving correctly, configure the mainnet
@@ -148,14 +148,16 @@ python3 scripts/mainnet/prepare-runtime.py --apply
 python3 scripts/mainnet/prepare-public-rpc.py --apply
 ```
 
-Finish GoDaddy DNS (TTL 600): A `rpc` -> `172.202.58.13`, plus four NS records at
+GoDaddy DNS is verified on December 2 (TTL 600): A `rpc` -> `172.202.58.13`, plus four NS records at
 `_acme-challenge.rpc` -> `ns1-09.azure-dns.com`, `ns2-09.azure-dns.net`,
 `ns3-09.azure-dns.org`, `ns4-09.azure-dns.info`. Keep the domain's root nameservers
 unchanged. The challenge zone is in `oprail-observer-mainnet`. Certificate material
 is stored separately from identities in `oprail-mainnet-rpc-tls`.
 
-After delegation resolves, this issues the certificate, installs it on both
-proxies, and enables renewal/synchronization timers. It starts sidecars only;
+The certificate was issued and installed on both proxies on December 2; it
+expires March 2, 2027. The renewal dry-run passed. Renewal runs on observer 1 and
+both hosts synchronize from the dedicated TLS vault. The command below performs
+issuance/installation and enables renewal/synchronization timers. It starts sidecars only;
 observer units stay masked. The load balancer deliberately sees unhealthy
 backends while local mainnet RPC is absent:
 

@@ -115,5 +115,19 @@ class MainnetRuntimeTests(unittest.TestCase):
             compile(source.split("<<'"+marker+"'\n", 1)[1].rsplit('\n'+marker, 1)[0], '<guest>', 'exec')
         self.assertIn('ConditionPathExists=/etc/telcoin/mainnet-activation-approved', prepare.UNIT)
 
+    def test_nginx_validation_uses_host_addresses_before_starting_proxy(self):
+        script = public.proxy_start_script()
+        commands = script.splitlines()
+        address = next(i for i, line in enumerate(commands) if 'ip address replace' in line)
+        validate = next(i for i, line in enumerate(commands) if 'docker run' in line)
+        start = next(i for i, line in enumerate(commands) if 'systemctl enable --now' in line)
+        self.assertLess(address, validate)
+        self.assertLess(validate, start)
+        self.assertIn(public.FRONTEND+'/32 dev lo', commands[address])
+        self.assertIn('--network host', commands[validate])
+        self.assertNotIn('--network none', commands[validate])
+        self.assertIn('telcoin-rpc-tls.service', commands[start])
+        self.assertNotIn('telcoin-observer', commands[start])
+
 
 if __name__ == '__main__': unittest.main()
