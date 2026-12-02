@@ -84,6 +84,17 @@ def validate_existing(nsg, replace_operator=False):
         p=existing.get('properties',existing)
         if p['priority'] in MANAGED.values() and existing['name'] not in MANAGED:
             raise ValueError('Reserved priority belongs to another rule: '+existing['name'])
+        if existing['name']=='TelExplorer-Mainnet-RPC':
+            # This rule is owned by TelExplorer CI, not the observer partner policy.
+            # Verify its single source against the actual dedicated NAT public IP.
+            source=readiness.az('network','public-ip','show','-g','telcoin-network-mainnet',
+                                '-n','telexplorer-mainnet-egress')['ipAddress']
+            expected={'properties':dict(priority=117,direction='Inbound',access='Allow',protocol='Tcp',
+                sourcePortRange='*',destinationPortRange='443',destinationAddressPrefix=FRONTEND+'/32',
+                sourceAddressPrefix=host_cidr(source))}
+            if properties(existing)!=properties(expected):
+                raise ValueError('TelExplorer RPC rule does not match its dedicated mainnet egress')
+            continue
         if existing['name']=='Observer-HTTPS-Operator' and not replace_operator:
             sources=properties(existing)['sources']
             if len(sources)!=1 or not sources[0].endswith('/32'):
