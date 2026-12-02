@@ -39,9 +39,17 @@ until supplied to bootstrap.
 
 ## December 2 genesis: the two existing OpRail observers
 
-Readiness refreshed December 2, 2026. **The v1.0.0 runtime and HTTPS sidecar configuration are staged; observer
-services remain masked and no activation marker exists. DNS and TLS are prepared;
-post-genesis RPC acceptance and mainnet monitoring remain separate gates.**
+Status updated December 2, 2026: **both existing observers have been explicitly
+activated, one at a time, using v1.0.0 and their original ceremony identities.**
+The shared HTTPS endpoint responds on chain 731. Initial activation exposed an
+Azure NAT listener issue, fixed by the local primary/worker listener overrides
+below; node-info files and keys were preserved. Observer 1 had 12 failed startup
+retries before that fix, with no additional restart observed afterward; observer 2
+started with the fix. At startup acceptance, both nodes matched reference block 2
+with zero block lag, identical genesis/common block hashes and 17 peers each.
+Use runtime diagnostics for current heights and peer health.
+Mainnet management, independent alerting and operations automation are still
+separate work; live RPC service does not imply those systems are deployed.
 
 | Resource | Prepared value |
 | --- | --- |
@@ -52,7 +60,7 @@ post-genesis RPC acceptance and mainnet monitoring remain separate gates.**
 | Each node's data disks | Two 50 GiB Premium SSD v2 disks, 5,000 IOPS / 125 MB/s each |
 | Public RPC load-balancer IP | `172.202.58.13` |
 | Canonical public RPC name | `rpc.oprail.com`, A record verified at `172.202.58.13` |
-| Service state | Hosts running; Telcoin service masked/inactive; no runtime containers |
+| Service state | Both observers and HTTPS sidecars running; explicit activation markers present |
 | Identity custody | Persistent consensus SSD, matching public exports, enabled per-node Key Vault passphrase/identity backups |
 
 **The mainnet consensus SSD also contains private identity material.** Treat its
@@ -79,9 +87,11 @@ minimum is 8 vCPU / 16 GB, with 2 TB observer storage guidance. Initial private
 sync and public production capacity are separate acceptance steps. See
 https://run.telcoin.network/mainnet-node-requirements.pdf .
 
-### Today: one read-only preflight command
+### Before activation: one read-only preflight command
 
-From the repository root, authenticated to the Pay-As-You-Go subscription:
+From the repository root, authenticated to the Pay-As-You-Go subscription. This
+prepared-state audit expects masked services; **after activation use the runtime
+diagnostic command below instead**:
 
 ```bash
 python3 scripts/mainnet/readiness.py --output /tmp/oprail-mainnet-readiness.json
@@ -192,8 +202,11 @@ public RPC response testing remains a post-genesis acceptance step.
 
 ### Commands for the prepared v1.0.0 hosts
 
-The staging commands below are **already applied** on December 2. They never
-start observers. Their default without `--apply` is a preview:
+The staging commands below were applied before the December 2 activation. They
+never start observers, and their default without `--apply` is a preview. Do not
+rerun dormant-runtime preparation on active nodes: it deliberately requires a
+masked service and absent activation marker. Use the explicit reload mode for
+proxy-only configuration changes:
 
 ```bash
 python3 scripts/mainnet/stage-release.py --apply
@@ -284,17 +297,17 @@ Grant's upstream allowlist should contain these static egress IPv4 addresses:
 | `mainnet-observer-2` | `20.9.67.253` |
 
 On December 2, direct on-VM egress checks confirmed both addresses above.
-At that check, `rpc.telcoin.network` had no A/AAAA answers and both VMs reported
-`No address associated with hostname`; reference height and firewall reachability
-could not yet be validated. Telcoin must make the intended reference hostname
-resolvable before activation. This is separate from the two-IP allowlist.
+The first check failed DNS resolution. After Telcoin published its additional
+record, both VMs successfully queried `rpc.telcoin.network`, verified chain 731,
+block 2 and the same genesis hash. This satisfied the upstream reference gate
+before activation. Re-run the checker for current upstream reachability.
 
 The shared inbound load-balancer IP `172.202.58.13` is not the source of these
 outbound probes. The activation preflight previously queried from the workstation;
 it now runs on-host, so no developer workstation or GitHub-hosted runner address
-is needed for that path. The node services remain masked until explicit launch.
-The reference URL in node readiness configuration is installed during activation;
-standby hosts are not yet polling mainnet through that configuration.
+is needed for that path. Before explicit launch, node services remain masked. The reference URL is
+installed in node readiness configuration during activation; the two active
+mainnet nodes now run those checks directly from their own VM addresses.
 
 Before activation, test reference access and optionally verify each VM's public
 egress address without starting any observer:
