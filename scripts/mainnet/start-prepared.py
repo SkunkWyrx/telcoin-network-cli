@@ -53,6 +53,7 @@ def main():
              '--datadir', '/var/lib/telcoin', '--bls-passphrase-source', 'stdin', '--http', '--http.addr',
              '0.0.0.0', '--http.port', '8545', '--http.api', 'eth,net,web3,rpc,debug,trace',
              '--ws', '--ws.addr', '0.0.0.0', '--ws.port', '8546', '--ws.api', 'eth,net,web3,rpc,debug,trace']
+    args += ['--metrics','127.0.0.1:9101','--healthcheck','127.0.0.1:8080']
     process = subprocess.Popen(args, stdin=subprocess.PIPE)
     process.stdin.write((secret + '\n').encode())
     process.stdin.close()

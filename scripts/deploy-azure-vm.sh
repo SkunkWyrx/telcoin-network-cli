@@ -85,6 +85,7 @@ CHAIN="${CHAIN:-adiri}"
 case "$CHAIN" in
   adiri) NETWORK_FEATURES=adiri ;;
   mainnet)
+    export NETWORK_RPC_URL=''
     NETWORK_FEATURES=''
     if [[ "${SKIP_IMAGE_BUILD:-false}" != true && "$GIT_TAG" == *adiri* ]]; then
       echo 'Mainnet requires a mainnet release tag or an explicit commit with GIT_TAG empty.' >&2; exit 1

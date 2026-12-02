@@ -41,24 +41,24 @@ class MainnetReadinessTests(unittest.TestCase):
                 host=self.host();host[field]=False
                 self.assertTrue(any(reason in issue for issue in readiness.assess('mainnet-observer-1',host,readiness.EXPECTED['mainnet-observer-1'][0])))
 
-    def test_runtime_requires_mainnet_genesis_and_independent_hash_sync(self):
+    def test_runtime_requires_mainnet_genesis_and_native_consensus_sync(self):
         host=self.host();host['service_state']='active';host['service_enabled']='enabled'
         host['rpc']={'chain_id':731,'expected_genesis_matches':True}
-        host['reference']={'chain_id':731,'lag':0,'genesis_matches':True,'common_block_matches':True}
+        host['native']={'source':'native-consensus','ready':True,'metrics_valid':True,'gossip_fresh':True,'network_ready':True,'observer':1,'sample_stale':False,'tip':100,'distance':1}
         ip=readiness.EXPECTED['mainnet-observer-1'][0]
         self.assertEqual(readiness.assess('mainnet-observer-1',host,ip,True),[])
         for path,key,value in [('rpc','chain_id',2017),('rpc','expected_genesis_matches',False),
-                               ('reference','chain_id',2017),('reference','lag',6),
-                               ('reference','common_block_matches',False)]:
+                               ('native','observer',0),('native','distance',51),
+                               ('native','gossip_fresh',False),('native','metrics_valid',False)]:
             changed=copy.deepcopy(host);changed[path][key]=value
             self.assertTrue(readiness.assess('mainnet-observer-1',changed,ip,True))
 
-    def test_unavailable_reference_never_claims_synced(self):
+    def test_missing_native_metrics_never_claims_synced(self):
         host=self.host();host['service_state']='active';host['rpc']={'chain_id':731}
-        self.assertIn('sync has not been independently verified',readiness.assess('mainnet-observer-1',host,readiness.EXPECTED['mainnet-observer-1'][0],True))
+        self.assertIn('native consensus readiness failed',readiness.assess('mainnet-observer-1',host,readiness.EXPECTED['mainnet-observer-1'][0],True))
 
     def test_guest_program_compiles_and_only_stats_private_keys(self):
-        script=readiness.GUEST_CHECK.replace('__RUNTIME__','True').replace('__REFERENCE__',repr('https://reference.example')).replace('__GENESIS__','None').replace('__SERVICE__',repr('telcoin-observer.service'))
+        script=readiness.GUEST_CHECK.replace('__RUNTIME__','True').replace('__GENESIS__','None').replace('__SERVICE__',repr('telcoin-observer.service'))
         compile(script.split("<<'CHECK'\n",1)[1].rsplit('\nCHECK',1)[0],'<guest>','exec')
         self.assertIn('p.stat().st_mode',script)
         self.assertNotIn("'secret', 'show'",Path(readiness.__file__).read_text())

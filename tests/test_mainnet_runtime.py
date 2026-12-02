@@ -23,6 +23,7 @@ stage = load('stage-release')
 prepare = load('prepare-runtime')
 activate = load('activate')
 public = load('prepare-public-rpc')
+rollout = load('roll-native-health')
 
 
 class MainnetRuntimeTests(unittest.TestCase):
@@ -94,39 +95,52 @@ class MainnetRuntimeTests(unittest.TestCase):
         self.assertNotIn('env', popen.call_args.kwargs)
         self.assertIn('type=bind,src=/var/lib/telcoin/node-keys,dst=/var/lib/telcoin/node-keys,readonly', command)
         self.assertIn('stdin', command)
+        self.assertEqual(command[command.index('--metrics')+1],'127.0.0.1:9101')
+        self.assertEqual(command[command.index('--healthcheck')+1],'127.0.0.1:8080')
         self.assertNotIn('keytool', command)
         self.assertIn('PRIMARY_LISTENER_MULTIADDR=/ip4/0.0.0.0/udp/49590/quic-v1', command)
         self.assertIn('WORKER_LISTENER_MULTIADDR=/ip4/0.0.0.0/udp/49594/quic-v1', command)
         process.stdin.write.assert_called_once_with(b'disposable-test-passphrase\n')
 
+    def test_rollout_requires_a_serving_strictly_healthy_native_keeper(self):
+        status=dict(source='native-consensus',ready=True,rpc_healthy=True,
+                    chain_id=731,genesis_hash=activate.readiness.GENESIS)
+        self.assertTrue(rollout.keeper_safe({'ready':True},status,False,activate.readiness.GENESIS))
+        for field,value in [('ready',False),('rpc_healthy',False),('draining',True),
+                            ('sample_stale',True),('chain_id',2017),('genesis_hash','wrong')]:
+            with self.subTest(field=field):
+                self.assertFalse(rollout.keeper_safe({'ready':True},dict(status,**{field:value}),True,activate.readiness.GENESIS))
+        self.assertFalse(rollout.keeper_safe({'ready':False},status,True,activate.readiness.GENESIS))
+        self.assertFalse(rollout.keeper_safe({'ready':True},{},False,activate.readiness.GENESIS))
+        self.assertTrue(rollout.keeper_safe({'ready':True},{},True,activate.readiness.GENESIS))
+
+    def test_rollout_guest_compiles_and_legacy_permission_is_first_node_only(self):
+        import inspect
+        source=rollout.GUEST.replace('__PAYLOAD__',repr({})).replace('__KEEPER_GUARD__',inspect.getsource(rollout.keeper_safe))
+        compile(source.split("<<'ROLL'\n",1)[1].rsplit('\nROLL',1)[0],'<rollout>','exec')
+        with patch.object(sys,'argv',['rollout','--node','mainnet-observer-2','--allow-legacy-keeper','--apply']),patch.object(rollout.readiness,'az') as azure,patch('sys.stderr'):
+            with self.assertRaises(SystemExit):rollout.main()
+            azure.assert_not_called()
+
     def test_activation_defaults_to_no_changes(self):
-        with patch.object(sys, 'argv', ['activate', '--node', 'mainnet-observer-1', '--reference-rpc', 'https://reference.example']), patch.object(activate, 'sample_reference') as rpc, patch.object(activate.readiness, 'az') as azure, patch('builtins.print'):
+        with patch.object(sys,'argv',['activate','--node','mainnet-observer-1']),patch.object(activate.readiness,'az') as azure,patch.object(activate.readiness,'guest') as guest,patch('builtins.print'):
+            activate.main();azure.assert_not_called();guest.assert_not_called()
+
+    def test_host_preflight_failure_blocks_activation(self):
+        with patch.object(sys,'argv',['activate','--node','mainnet-observer-1','--apply']),patch.object(activate.readiness,'az',return_value={'ipAddress':'172.202.91.52'}) as azure,patch.object(activate.readiness,'guest',return_value={'error':'mount missing'}):
+            with self.assertRaisesRegex(ValueError,'Host preflight failed'):activate.main()
+        self.assertEqual(len(azure.call_args_list),1)
+        self.assertEqual(azure.call_args.args[:3],('network','public-ip','show'))
+
+    def test_activation_uses_pinned_genesis_without_querying_an_external_rpc(self):
+        replies=[{'ipAddress':'172.202.91.52'},{'value':[{'message':'Mainnet observer explicitly activated;'}]}]
+        with patch.object(sys,'argv',['activate','--node','mainnet-observer-1','--apply']),patch.object(activate.readiness,'az',side_effect=replies) as azure,patch.object(activate.readiness,'guest',return_value={}),patch.object(activate.readiness,'assess',return_value=[]),patch('builtins.print'):
             activate.main()
-            rpc.assert_not_called()
-            azure.assert_not_called()
-
-    def test_adiri_reference_blocks_activation_before_guest_mutation(self):
-        with patch.object(sys, 'argv', ['activate', '--node', 'mainnet-observer-1', '--reference-rpc', 'https://reference.example', '--apply']), patch.object(activate, 'sample_reference', return_value={'chain_id':2017}), patch.object(activate.readiness, 'az') as azure:
-            with self.assertRaisesRegex(ValueError, 'not mainnet'): activate.main()
-            azure.assert_not_called()
-
-    def test_reference_preflight_executes_on_selected_observer_and_propagates_firewall_errors(self):
-        expected={'error_type':'HTTPError','http_status':403}
-        result={'value':[{'message':'[stdout]\n'+json.dumps(expected)+'\n[stderr]\n'}]}
-        with patch.object(activate.readiness,'az',return_value=result) as azure:
-            self.assertEqual(activate.sample_reference('mainnet-observer-2','https://rpc.telcoin.network'),expected)
-        args=azure.call_args.args
-        self.assertEqual(args[:3],('vm','run-command','invoke'))
-        self.assertEqual(args[args.index('-n')+1],'mainnet-observer-2')
-        script=args[args.index('--scripts')+1]
-        self.assertIn('eth_blockNumber',script)
-        self.assertNotIn('systemctl',script)
-        compile(script.split("<<'REFERENCE'\n",1)[1].rsplit('\nREFERENCE',1)[0],'<guest>','exec')
-
-    def test_reference_error_blocks_authorization_and_activation(self):
-        with patch.object(sys,'argv',['activate','--node','mainnet-observer-1','--reference-rpc','https://reference.example','--apply']),patch.object(activate,'sample_reference',return_value={'error_type':'HTTPError','http_status':403}),patch.object(activate.readiness,'az') as azure:
-            with self.assertRaisesRegex(ValueError,'cannot query reference'):activate.main()
-            azure.assert_not_called()
+        script=azure.call_args.args[azure.call_args.args.index('--scripts')+1]
+        self.assertIn(activate.readiness.GENESIS,script)
+        self.assertIn('native-consensus',script)
+        self.assertNotIn('urlopen',script)
+        self.assertNotIn('rpc.telcoin.network',script)
 
     def test_mainnet_rate_pause_is_reversible_and_does_not_change_adiri_template(self):
         paused=public.render_proxy('10.54.0.11')

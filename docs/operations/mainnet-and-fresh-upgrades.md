@@ -27,15 +27,10 @@ files are staged under `/etc/telcoin/mainnet-releases/v1.0.0`.
 The original preparation metadata still records the older offline key-generation
 tool intentionally; it is provenance, not the selected runtime version.
 
-An independent mainnet reference RPC is still a launch-time input. On December 1,
-`https://rpc.telcoin.network` returned Adiri chain ID 2017. Do not assume it has
-switched: the activation command verifies chain 731 before making changes.
-
-`infra/pool/mainnet.json` defines a separate observer resource group
-`oprail-observer-mainnet`, registry, image repository, VNet (`10.54.0.0/16`), private
-load balancer, and API network (`10.53.0.0/16`). Check those address ranges against
-any other networks you intend to peer. The reference URL is deliberately empty
-until supplied to bootstrap.
+Mainnet health uses committee-authenticated native consensus progress, with no
+external RPC oracle. `infra/pool/mainnet.json` defines the separate resource group
+`oprail-observer-mainnet`, registry, VNet (`10.54.0.0/16`), private load balancer,
+and API network (`10.53.0.0/16`). Check address ranges before peering.
 
 ## December 2 genesis: the two existing OpRail observers
 
@@ -45,9 +40,9 @@ The shared HTTPS endpoint responds on chain 731. Initial activation exposed an
 Azure NAT listener issue, fixed by the local primary/worker listener overrides
 below; node-info files and keys were preserved. Observer 1 had 12 failed startup
 retries before that fix, with no additional restart observed afterward; observer 2
-started with the fix. At startup acceptance, both nodes matched reference block 2
-with zero block lag, identical genesis/common block hashes and 17 peers each.
-Use runtime diagnostics for current heights and peer health.
+started with the fix. Both nodes now pass native consensus readiness. EVM block height 2 alone did
+not establish consensus sync: consensus outputs can advance without EVM blocks.
+Use runtime diagnostics for current consensus progress and peer health.
 Mainnet management, independent alerting and operations automation are still
 separate work; live RPC service does not imply those systems are deployed.
 
@@ -113,8 +108,8 @@ installer, or use `bootstrap.py` against this nonempty resource group.
 
 ### Ceremony inputs and launch order
 
-1. Confirm Grant authorizes joining after genesis and supplies the trusted
-   reference RPC returning chain ID **731 / `0x2db`**. v1.0.0 signed configuration
+1. Confirm Grant authorizes joining after genesis and verify the trusted ceremony
+   genesis hash and chain ID **731 / `0x2db`**. v1.0.0 signed configuration
    and runtime verification are already staged. Its `--chain mainnet` uses the
    bundled mainnet genesis and bootstrap servers. Do not substitute an Adiri
    build or the old offline key-generation image.
@@ -136,7 +131,7 @@ installer, or use `bootstrap.py` against this nonempty resource group.
 3. Activate node 1 privately and verify its identity is unchanged, it unlocks its
    existing keys, serves chain 731, and has the ceremony's genesis hash. Activate
    node 2 in place and perform the same checks. Verify each follows consensus and
-   compare heights/common block hashes with the approved independent reference.
+   verify advancing native consensus progress and strict readiness.
 4. For public RPC, configure DNS to the **load-balancer IP**, issue/sync the
    matching certificate, install proxy/readiness rules, rate-limit/API-key policy
    and mainnet monitoring. For the proposed name, the A record is `rpc` ->
@@ -231,23 +226,20 @@ backends while local mainnet RPC is absent:
 python3 scripts/mainnet/prepare-public-rpc.py --apply --issue-certificate
 ```
 
-**Only after the genesis event and explicit launch authorization**, replace the
-reference URL below with Grant's actual independent mainnet RPC. Do not use
-`rpc.oprail.com` as its own reference. Activate one existing node at a time:
+**Only after the genesis event and explicit launch authorization**, activate one
+existing node at a time (both current nodes are already activated):
 
 ```bash
-python3 scripts/mainnet/activate.py --node mainnet-observer-1 \
-  --reference-rpc https://APPROVED-MAINNET-REFERENCE --apply
-# Check logs, genesis and advancing height, then:
-python3 scripts/mainnet/activate.py --node mainnet-observer-2 \
-  --reference-rpc https://APPROVED-MAINNET-REFERENCE --apply
+python3 scripts/mainnet/activate.py --node mainnet-observer-1 --apply
+# Verify native consensus progress before proceeding:
+python3 scripts/mainnet/activate.py --node mainnet-observer-2 --apply
 ```
 
-Without `--apply`, activation performs no changes. The command refuses an Adiri
-reference, failed host checks, missing runtime files or an existing authorization
-marker. It writes the marker, unmasks/enables the prepared service and starts it;
-it does not recreate VMs, disks or identities. An activation marker left after a
-failed start requires inspection, not a blind second activation attempt.
+Without `--apply`, activation performs no changes. It refuses failed host checks,
+missing runtime files or an existing authorization marker. It writes the marker,
+unmasks/enables the prepared service and starts it without recreating identities,
+VMs or disks. An activation marker left after a failed start requires inspection.
+The approved genesis hash is pinned in `infra/pool/mainnet-native-health.json`.
 
 Inspect logs through Azure Run Command (SSH remains closed):
 
@@ -284,67 +276,72 @@ restart or activate observers. API-key tiers and independent mainnet alerting
 require separate provisioning; Adiri credentials/alerts are not reused
 automatically.
 
-### Reference RPC firewall and source addresses
+### Native consensus readiness and last-observer availability
 
-The mainnet per-node readiness service, `readiness.py --runtime`, and the
-activation command's preliminary chain/genesis probe all query the reference
-**from the selected observer VM**, using Azure Run Command where appropriate.
-Grant's upstream allowlist should contain these static egress IPv4 addresses:
+Mainnet no longer queries `rpc.telcoin.network` for activation, readiness or
+runtime diagnostics. Adiri's existing comparison remains unchanged.
 
-| Observer | Upstream RPC source IPv4 |
-| --- | --- |
-| `mainnet-observer-1` | `172.202.91.52` |
-| `mainnet-observer-2` | `20.9.67.253` |
+The observer listens for metrics on `127.0.0.1:9101` and core network health on
+`127.0.0.1:8080`; neither is publicly exposed. The private readiness sidecar on
+9090 reads these plus local RPC chain/genesis checks. Its strict rule requires:
 
-On December 2, direct on-VM egress checks confirmed both addresses above.
-The first check failed DNS resolution. After Telcoin published its additional
-record, both VMs successfully queried `rpc.telcoin.network`, verified chain 731,
-block 2 and the same genesis hash. This satisfied the upstream reference gate
-before activation. Re-run the checker for current upstream reachability.
+- `/health/network` succeeds and observer mode equals 1.
+- A positive authenticated consensus tip has actually increased within 60 seconds.
+  A static tip, including zero on a fresh node, never proves readiness.
+- Consensus sync distance is at most **50 consensus outputs**, configurable in
+  `infra/pool/mainnet-native-health.json`. This is not an EVM block threshold.
+- Metrics are complete, finite and internally consistent; local chain 731 and the
+  pinned genesis match. Samples expire after 20 seconds.
 
-The shared inbound load-balancer IP `172.202.58.13` is not the source of these
-outbound probes. The activation preflight previously queried from the workstation;
-it now runs on-host, so no developer workstation or GitHub-hosted runner address
-is needed for that path. Before explicit launch, node services remain masked. The reference URL is
-installed in node readiness configuration during activation; the two active
-mainnet nodes now run those checks directly from their own VM addresses.
+Polling is every 5 seconds. Admission requires 3 good samples; normal removal
+requires 2 bad samples. Missing/invalid metrics, wrong role or RPC failure removes
+strict readiness immediately. `/status` always returns its JSON with HTTP 200;
+`/readyz` returns 200 only for strict readiness. `eth_syncing` is not used.
 
-Before activation, test reference access and optionally verify each VM's public
-egress address without starting any observer:
+Observer 1 coordinates private peer status. All strictly ready nodes are selected.
+If none qualify, it selects the responsive correct-chain node with the highest
+executed consensus height, then EVM height and node name as deterministic ties.
+This node serves **degraded**, rather than claiming to be synced. Selection
+handoffs overlap for 30 seconds so Azure can probe the replacement before retiring
+the previous selection. Drained nodes and nodes with wrong chain/genesis or a known
+wrong role cannot serve. No policy can serve traffic if every RPC process is down.
 
-```bash
-python3 scripts/mainnet/check-reference.py \
-  --reference-rpc https://rpc.telcoin.network --check-egress
-```
+The public NGINX probe on 19091 forwards to `/public-readyz`, which reflects this
+serving decision, separately from strict sync readiness. If the coordinator becomes
+unreachable or its view expires, a locally responsive valid node remains available
+in degraded mode; a partition can therefore leave multiple degraded nodes serving.
+Selection/degraded transitions are logged and included in JSON. Independent
+mainnet email alerts and management automation still need separate deployment.
 
-The egress option queries `api.ipify.org` directly from the VM. The checker reports
-upstream HTTP/network failures, chain ID, block height and genesis hash. It exits
-nonzero if chain ID is not 731 or the expected egress address does not match.
-An upstream firewall error must be resolved before activation; do not whitelist
-broad Azure IP ranges to work around it. A future independent mainnet management
-or monitoring app would need its own fixed outbound IP allowlisted if it calls the
-reference directly. The existing independent Adiri monitor uses `rpc.adiri.tel`
-and is separate from this mainnet setup.
-
-### After activation: one diagnostic command
-
-Use the actual approved values; these flags do not install or change anything:
+Read-only diagnostics (no external reference flags):
 
 ```bash
 python3 scripts/mainnet/readiness.py --runtime \
-  --reference-rpc https://APPROVED-MAINNET-REFERENCE \
-  --genesis-hash 0xAPPROVED_64_HEX_GENESIS_HASH \
   --output /tmp/oprail-mainnet-runtime-check.json
 ```
 
-For an official installer using `telcoin.service`, add
-`--service-unit telcoin.service`. Otherwise the expected project unit is
-`telcoin-observer.service`. The reference must be HTTPS without embedded
-credentials/query tokens. Runtime verification checks local chain ID, approved
-or reference genesis, reference chain ID, common block hash and a gap within three
-blocks on each host. A missing/unreachable reference never claims sync. Peer count
-and `eth_syncing` are diagnostic fields, not sufficient proof of consensus sync.
-`runtime_verified=true` is node/reference verification, not public launch approval.
+`runtime_verified=true` requires both hosts to pass strict native checks; degraded
+public availability does not satisfy that gate. For an official installer using
+`telcoin.service`, add `--service-unit telcoin.service`.
+
+The initial migration was applied sequentially with a healthy serving-peer guard:
+
+```bash
+python3 scripts/mainnet/roll-native-health.py --node mainnet-observer-1 --apply --allow-legacy-keeper
+python3 scripts/mainnet/roll-native-health.py --node mainnet-observer-2 --apply
+```
+
+The legacy allowance is only for observer 1 during initial migration. Each command
+rechecks its serving peer before restart, drains only its target, preserves keys
+and metadata, waits for native readiness and public selection, and rolls back
+runtime files on failure. Do not run both commands concurrently.
+
+Live acceptance on December 2 temporarily blocked only loopback metrics
+collection on both hosts for 70 seconds, with independent timed cleanup. Both
+strict checks failed as intended; observer 1 alone remained publicly selected as
+a degraded responder. Public RPC polls continued without failures, then both
+nodes recovered strict readiness. Node processes and P2P were not stopped in
+this drill. Unit tests separately cover all-behind consensus-distance selection.
 
 | Symptom | First path |
 | --- | --- |
@@ -354,10 +351,10 @@ and `eth_syncing` are diagnostic fields, not sufficient proof of consensus sync.
 | Key/passphrase unlock failure | Stop retries that might replace files. Check the node's own vault access and matching backup/secret versions on-host; do not print passphrases or private seeds. |
 | `Cannot assign requested address (os error 99)` at P2P startup | Verify the launcher provides the primary/worker wildcard listener overrides above. Keep the original public advertised addresses and keys. Do not add the node public IP to the NIC or regenerate identities. |
 | RPC unavailable after activation | Check the selected service unit, required mounts, disk free space, image-pull/auth status and its journal. Keep public readiness disabled until repaired. |
-| Chain ID `2017` instead of `731` | Wrong runtime/configuration or reference. Stop mainnet exposure and correct the verified inputs. |
+| Chain ID `2017` instead of `731` | Wrong runtime/configuration. Stop mainnet exposure and correct the verified inputs. |
 | Genesis hash mismatch | Wrong ceremony bundle/network; stop before advertising or serving the node. |
 | Height not advancing / lag growing | Check QUIC 49590/49594 UDP in both Azure and host firewall, advertised static IPs, clocks, bootstrap/trusted-peer configuration and consensus/epoch progress in logs. |
-| `eth_syncing=false` but reference gap remains | Treat it as behind. Use reference heights and common block hashes, not that flag alone. |
+| `eth_syncing=false` but consensus distance grows | Treat it as behind. Inspect native metrics and follow-progress logs. |
 | Backend healthy privately but public RPC fails | Check DNS -> frontend IP, certificate SAN/expiry, proxy service, frontend/probe NSG rules and backend membership. |
 | Backup refuses to run with one healthy node | Intended production safeguard. Restore the peer before taking the last source offline. |
 
@@ -374,19 +371,18 @@ unique BLS passphrase. The sample uses D4s_v6; the network profile starts two
 including at least 2 TB storage. Choose capacity and performance for the expected
 mainnet load before deploying publicly.
 
-Preview after obtaining the two mainnet inputs:
+Preview after selecting the mainnet release:
 
 ```bash
 python3 scripts/pool/bootstrap.py \
   --config infra/pool/mainnet.json \
   --env-file .env.observer-mainnet-1 \
-  --release-tag "$MAINNET_RELEASE_TAG" \
-  --reference-rpc "$MAINNET_REFERENCE_RPC"
+  --release-tag "$MAINNET_RELEASE_TAG"
 ```
 
 Add `--apply` to build the network-specific digest-pinned image, create isolated
 networking and provision exactly one observer with blank disks. The script waits
-for sync and matching block hashes before promoting the image. Resource groups
+for strict native consensus readiness before promoting the image. Resource groups
 must be empty at bootstrap. Existing observer inventories are rejected.
 
 The verified runtime profile is saved under
@@ -417,7 +413,8 @@ The workflow builds a candidate for the selected network, then:
 1. Records the original node count and replacement plan in durable runner state.
 2. Creates one new VM with fresh observer keys and two blank data disks. Snapshot
    IDs are explicitly cleared even if the node template contains restore values.
-3. Waits for repeated strict sync checks against the reference RPC.
+3. Waits for repeated strict native consensus checks on mainnet (Adiri retains
+   its existing reference check).
 4. Configures and verifies its public TLS proxy when the pool uses public HTTPS.
 5. Transfers certificate renewal responsibilities if the retiring VM is the issuer.
    Renewal state and narrowly scoped DNS/vault roles move to the replacement.

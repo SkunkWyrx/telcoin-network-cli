@@ -102,9 +102,9 @@ def files(private_ip,leader):
         '/etc/systemd/system/telcoin-rpc-tls.service':service,
         '/etc/telcoin/cert-sync.py':(ROOT/'infra/rpc-tls/cert-sync.py').read_text(),
         '/etc/telcoin/cert-sync.json':json.dumps({'vault':'oprail-mainnet-rpc-tls','secret':'rpc-tls-bundle','hostname':HOST,'frontend':FRONTEND}),
-        '/usr/local/lib/telcoin/health.py':(ROOT/'scripts/pool/health.py').read_text(),
-        '/etc/telcoin/readiness.json':json.dumps({'local_rpc':'http://127.0.0.1:8545','reference_rpc':'','chain_id':'0x2db','max_lag':3,'poll_seconds':10,'health_ttl_seconds':30}),
-        '/etc/systemd/system/telcoin-readiness.service':(ROOT/'infra/pool/readiness.service').read_text(),
+        '/usr/local/lib/telcoin/native_health.py':(ROOT/'scripts/pool/native_health.py').read_text(),
+        '/etc/telcoin/readiness.json':json.dumps(readiness.native_config('mainnet-observer-1' if leader else 'mainnet-observer-2')),
+        '/etc/systemd/system/telcoin-readiness.service':(ROOT/'infra/pool/native-readiness.service').read_text(),
         '/etc/systemd/system/oprail-rpc-cert-sync.service':(ROOT/'infra/rpc-tls/oprail-rpc-cert-sync.service').read_text().replace('Adiri','mainnet'),
         '/etc/systemd/system/oprail-rpc-cert-sync.timer':(ROOT/'infra/rpc-tls/oprail-rpc-cert-sync.timer').read_text().replace('Adiri','mainnet'),
     }

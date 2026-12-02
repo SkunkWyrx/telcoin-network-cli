@@ -24,14 +24,23 @@ if os.getenv('DISK_AUTO_GROW_ENABLED') == 'true':
               ('telcoin-disk-growth.service', '/etc/systemd/system/telcoin-disk-growth.service', '0644'),
               ('telcoin-disk-growth.timer', '/etc/systemd/system/telcoin-disk-growth.timer', '0644')]
 if os.getenv('EXPECTED_CHAIN_ID'):
-    files += [('../../scripts/pool/health.py', '/usr/local/lib/telcoin/health.py', '0755'), ('../pool/readiness.service', '/etc/systemd/system/telcoin-readiness.service', '0644')]
+    if os.getenv('CHAIN')=='mainnet':
+        files += [('../../scripts/pool/native_health.py','/usr/local/lib/telcoin/native_health.py','0755'),('../pool/native-readiness.service','/etc/systemd/system/telcoin-readiness.service','0644')]
+    else:
+        files += [('../../scripts/pool/health.py', '/usr/local/lib/telcoin/health.py', '0755'), ('../pool/readiness.service', '/etc/systemd/system/telcoin-readiness.service', '0644')]
 print('#cloud-config\npackage_update: true\npackages: [docker.io, e2fsprogs, python3, curl, azure-vm-utils, nvme-cli]\nwrite_files:')
 for source, target, mode in files:
     content = base64.b64encode((root / source).read_bytes()).decode()
     print(f'  - path: {target}\n    permissions: "{mode}"\n    encoding: b64\n    content: {content}')
 if os.getenv('EXPECTED_CHAIN_ID'):
     int(os.environ['EXPECTED_CHAIN_ID'], 0)
-    readiness = json.dumps({'reference_rpc': os.environ['NETWORK_RPC_URL'], 'chain_id': os.environ['EXPECTED_CHAIN_ID'], 'max_lag': 3, 'poll_seconds': 10, 'health_ttl_seconds': 30})
+    if os.getenv('CHAIN')=='mainnet':
+        config=json.loads((root/'../pool/mainnet-native-health.json').read_text())
+        name=os.environ['VM_NAME']
+        config.update(node=name,coordinator=name,peer_status_urls={name:'http://127.0.0.1:9090/status'},coordinator_url='http://127.0.0.1:9090/cluster')
+        readiness=json.dumps(config)
+    else:
+        readiness = json.dumps({'reference_rpc': os.environ['NETWORK_RPC_URL'], 'chain_id': os.environ['EXPECTED_CHAIN_ID'], 'max_lag': 3, 'poll_seconds': 10, 'health_ttl_seconds': 30})
     print('  - path: /etc/telcoin/readiness.json\n    permissions: "0600"\n    encoding: b64\n    content: ' + base64.b64encode(readiness.encode()).decode())
 if os.getenv('DISK_AUTO_GROW_ENABLED') == 'true':
     vm_id = ('/subscriptions/' + os.environ['AZURE_SUBSCRIPTION_ID'] + '/resourceGroups/' +

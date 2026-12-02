@@ -8,6 +8,10 @@ from pathlib import Path
 import socket
 import subprocess
 
+ROOT = Path(__file__).resolve().parents[2]
+POLICY = json.loads((ROOT/'infra/pool/mainnet-native-health.json').read_text())
+GENESIS = POLICY['genesis_hash']
+
 SUBSCRIPTION = '8a149d4d-c52a-4432-929e-de754584e269'
 GROUP = 'oprail-observer-mainnet'
 EXPECTED = {
@@ -17,12 +21,11 @@ EXPECTED = {
 # Only public preparation fields and host health leave the guest. Private key and
 # passphrase contents are never opened; private key files are checked by stat only.
 GUEST_CHECK = r'''python3 - <<'CHECK'
-import hashlib,json,os,platform,stat,subprocess,urllib.request
+import hashlib,json,os,platform,stat,subprocess,urllib.request,urllib.error
 from pathlib import Path
 try:
  def output(args):return subprocess.run(args,capture_output=True,text=True).stdout.strip()
  runtime = __RUNTIME__
- reference = __REFERENCE__
  expected_genesis = __GENESIS__
  service = __SERVICE__
  state=json.loads(Path('/mnt/telcoin-consensus/identity/preparation.json').read_text())
@@ -64,14 +67,14 @@ try:
    local='http://127.0.0.1:8545'
    chain=int(rpc(local,'eth_chainId'),16);head=int(rpc(local,'eth_blockNumber'),16)
    genesis=rpc(local,'eth_getBlockByNumber',['0x0',False])['hash']
-   result['rpc']={'chain_id':chain,'head':head,'genesis_hash':genesis,'peer_count':int(rpc(local,'net_peerCount'),16),'syncing':rpc(local,'eth_syncing')}
+   result['rpc']={'chain_id':chain,'head':head,'genesis_hash':genesis,'peer_count':int(rpc(local,'net_peerCount'),16)}
    result['rpc']['expected_genesis_matches']=genesis==expected_genesis if expected_genesis else None
-   if reference:
-    ref_chain=int(rpc(reference,'eth_chainId'),16);ref_head=int(rpc(reference,'eth_blockNumber'),16)
-    common=hex(min(head,ref_head))
-    result['reference']={'chain_id':ref_chain,'head':ref_head,'lag':ref_head-head,
-     'genesis_matches':rpc(reference,'eth_getBlockByNumber',['0x0',False])['hash']==genesis,
-     'common_block_matches':rpc(reference,'eth_getBlockByNumber',[common,False])['hash']==rpc(local,'eth_getBlockByNumber',[common,False])['hash']}
+   with urllib.request.urlopen('http://127.0.0.1:9090/status',timeout=5) as response:native=json.load(response)
+   result['native']={key:native.get(key) for key in ['source','ready','raw_ready','metrics_valid','tip','executed','distance','gossip_fresh','gossip_age_seconds','network_ready','observer','sample_stale','reason','good_samples']}
+   try:
+    with urllib.request.urlopen('http://127.0.0.1:9090/public-readyz',timeout=5) as response:public=json.load(response)
+   except urllib.error.HTTPError as error:public=json.load(error)
+   result['public_serving']={key:public.get(key) for key in ['ready','degraded','reason','selected','handoff']}
   except Exception as error:result['rpc_error']=type(error).__name__
  print(json.dumps(result))
 except Exception as error:
@@ -87,14 +90,23 @@ def az(*args):
     return json.loads(result.stdout or 'null')
 
 
-def guest(name, runtime=False, reference=None, genesis=None, service='telcoin-observer.service'):
-    script = (GUEST_CHECK.replace('__RUNTIME__', repr(runtime)).replace('__REFERENCE__', repr(reference))
+def guest(name, runtime=False, genesis=GENESIS, service='telcoin-observer.service'):
+    script = (GUEST_CHECK.replace('__RUNTIME__', repr(runtime))
               .replace('__GENESIS__', repr(genesis)).replace('__SERVICE__', repr(service)))
     data = az('vm', 'run-command', 'invoke', '-g', GROUP, '-n', name,
               '--command-id', 'RunShellScript', '--scripts', script)
     text = '\n'.join(v.get('message', '') for v in data.get('value', []))
     stdout = text.split('[stdout]', 1)[-1].partition('[stderr]')[0].strip()
     return json.loads(stdout)
+
+
+def native_config(name):
+    peers={}
+    for node in EXPECTED:
+        nic=az('network','nic','show','-g',GROUP,'-n',node+'-nic')
+        peers[node]='http://'+nic['ipConfigurations'][0]['privateIPAddress']+':9090/status'
+    return dict(POLICY,node=name,peer_status_urls=peers,
+                coordinator_url=peers[POLICY['coordinator']].rsplit('/',1)[0]+'/cluster')
 
 
 def assess(name, host, ip, runtime=False):
@@ -124,31 +136,27 @@ def assess(name, host, ip, runtime=False):
             checks.pop(reason)
         checks['node service is not active'] = host.get('service_state') == 'active'
         checks['local RPC is unavailable or on the wrong chain'] = host.get('rpc',{}).get('chain_id') == 731 and not host.get('rpc_error')
-        checks['genesis differs from the approved hash'] = host.get('rpc',{}).get('expected_genesis_matches') is not False
-        ref=host.get('reference',{})
-        checks['sync has not been independently verified'] = (ref.get('chain_id') == 731 and abs(ref.get('lag',999999)) <= 3 and ref.get('genesis_matches') is True and ref.get('common_block_matches') is True)
+        checks['genesis differs from the approved hash'] = host.get('rpc',{}).get('expected_genesis_matches') is True
+        native=host.get('native',{})
+        checks['native consensus readiness failed'] = (native.get('source')=='native-consensus' and native.get('ready') is True
+            and native.get('metrics_valid') is True and native.get('gossip_fresh') is True
+            and native.get('network_ready') is True and native.get('observer')==1
+            and native.get('sample_stale') is False and native.get('tip',0)>0
+            and 0<=native.get('distance',999999)<=POLICY['max_consensus_lag'])
     return [reason for reason, passed in checks.items() if not passed]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--runtime', action='store_true', help='Diagnose local mainnet RPC and reference sync after activation')
+    parser.add_argument('--runtime', action='store_true', help='Diagnose local mainnet RPC and native consensus readiness after activation')
     parser.add_argument('--service-unit', choices=['telcoin-observer.service','telcoin.service'], default='telcoin-observer.service')
-    parser.add_argument('--genesis-hash', help='Approved ceremony execution block-zero hash (0x plus 64 hex characters)')
+    parser.add_argument('--genesis-hash', default=GENESIS, help='Approved ceremony execution block-zero hash (0x plus 64 hex characters)')
     parser.add_argument('--rpc-hostname', default='rpc.oprail.com', help='Proposed public mainnet DNS name; read-only lookup')
-    parser.add_argument('--reference-rpc', help='Optional approved reference; must return mainnet chain ID 731')
     parser.add_argument('--output', type=Path, help='Save the public-only readiness report')
     args = parser.parse_args()
     import re
-    from urllib.parse import urlparse
     if args.genesis_hash and not re.fullmatch(r'0x[a-fA-F0-9]{64}',args.genesis_hash):parser.error('Invalid genesis hash')
     if args.genesis_hash:args.genesis_hash=args.genesis_hash.lower()
-    if args.reference_rpc:
-        url=urlparse(args.reference_rpc)
-        if url.scheme!='https' or not url.hostname or url.username or url.password or url.query or url.fragment:
-            parser.error('Use an HTTPS reference without embedded credentials, query strings or fragments')
-    if (args.reference_rpc or args.genesis_hash) and not args.runtime:
-        parser.error('Use --runtime for chain and genesis comparisons')
     if az('account', 'show')['id'] != SUBSCRIPTION:
         raise RuntimeError('Wrong subscription')
     report = {'checked_at': datetime.now(timezone.utc).isoformat(), 'resource_group': GROUP, 'nodes': [],
@@ -159,7 +167,7 @@ def main():
                   'Mainnet runtime, readiness, TLS and monitoring installation and live acceptance tests']}
     def inspect(name):
         ip = az('network', 'public-ip', 'show', '-g', GROUP, '-n', name+'-ip')['ipAddress']
-        host = guest(name, args.runtime, args.reference_rpc, args.genesis_hash, args.service_unit)
+        host = guest(name, args.runtime, args.genesis_hash, args.service_unit)
         return {'name': name, 'public_ip': ip, 'checks': host, 'issues': assess(name, host, ip, args.runtime)}
     with ThreadPoolExecutor(max_workers=2) as workers:
         report['nodes'] = list(workers.map(inspect, EXPECTED))
@@ -175,16 +183,8 @@ def main():
         addresses = []
     report['public_rpc'] = {'hostname':args.rpc_hostname,'frontend_ip':frontend,'dns_addresses':addresses,
                             'dns_points_to_frontend':frontend in addresses}
-    if not args.reference_rpc:
-        report['launch_pending'].append('Approved independent reference RPC returning chain ID 731')
-    if not args.runtime and all(n['checks'].get('staged_release_present') and n['checks'].get('dormant_runtime_installed') for n in report['nodes']):
-        report['launch_pending'] = [
-            'Explicit post-genesis activation of the prepared v1.0.0 runtime',
-            'Approved independent reference RPC returning chain ID 731',
-            'Public DNS/TLS/load-balancer acceptance and mainnet monitoring']
     if args.runtime:
-        report['launch_pending'] = ['Approved runtime/config provenance attestation', 'Public DNS/TLS/load-balancer and monitoring acceptance checks']
-        if not args.reference_rpc:report['launch_pending'].append('Approved independent mainnet reference RPC')
+        report['launch_pending'] = ['Mainnet monitoring and operations automation acceptance']
     report['phase'] = 'runtime' if args.runtime else 'prepared'
     report['runtime_verified' if args.runtime else 'hosts_prepared'] = all(not n['issues'] for n in report['nodes']) and all(
         report[v]['expected_secret_metadata_enabled'] for v in ['oprail-mainnet-keys','oprail-mainnet-backup'])

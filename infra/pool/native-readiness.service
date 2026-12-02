@@ -1,0 +1,16 @@
+[Unit]
+Description=Observer native consensus readiness and RPC fallback selection
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/lib/telcoin/native_health.py --config /etc/telcoin/readiness.json
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
