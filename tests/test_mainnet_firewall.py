@@ -29,7 +29,7 @@ class MainnetFirewallTests(unittest.TestCase):
     def test_all_supplied_addresses_and_operator_are_allowed_only_at_shared_frontend(self):
         rules=firewall.rules(POLICY,'8.8.4.4')
         supplied=[ip for addresses in POLICY['services'].values() for ip in addresses]
-        self.assertEqual(len(set(supplied)),31)
+        self.assertEqual(len(set(supplied)),40)
         for address in supplied+['8.8.4.4']:
             with self.subTest(address=address):
                 self.assertEqual(decision(rules,address),'Allow')
@@ -68,6 +68,15 @@ class MainnetFirewallTests(unittest.TestCase):
         firewall.validate_existing({'securityRules':[rule]})
         rule['destinationPortRange']='443';rule['protocol']='Udp'
         firewall.validate_existing({'securityRules':[rule]})
+
+    def test_preserved_explorer_exception_must_remain_exactly_one_host_on_shared_https(self):
+        rule=next(r for r in firewall.rules(POLICY,'8.8.4.4') if r['name']=='Observer-HTTPS-Operator')
+        rule['name']='TelExplorer-Mainnet-RPC';rule['properties']['priority']=117
+        firewall.validate_existing({'securityRules':[rule]})
+        for key,value in [('sourceAddressPrefix','8.8.4.0/24'),('destinationAddressPrefix','*'),
+                          ('destinationPortRange','*'),('protocol','*'),('priority',100)]:
+            bad=copy.deepcopy(rule);bad['properties'][key]=value
+            with self.subTest(key=key),self.assertRaises(ValueError):firewall.validate_existing({'securityRules':[bad]})
 
     def test_preserved_operator_rule_must_remain_exactly_one_public_host(self):
         rule=next(r for r in firewall.rules(POLICY,'8.8.4.4') if r['name']=='Observer-HTTPS-Operator')

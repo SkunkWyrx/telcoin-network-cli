@@ -84,6 +84,15 @@ def validate_existing(nsg, replace_operator=False):
         p=existing.get('properties',existing)
         if p['priority'] in MANAGED.values() and existing['name'] not in MANAGED:
             raise ValueError('Reserved priority belongs to another rule: '+existing['name'])
+        # Preserve the separately managed explorer's exact single-host HTTPS
+        # exception. Never accept a broader rule merely because its name matches.
+        if existing['name']=='TelExplorer-Mainnet-RPC':
+            sources=properties(existing)['sources']
+            if len(sources)!=1 or not sources[0].endswith('/32'):
+                raise ValueError('Existing explorer rule is not a single /32')
+            expected={'name':existing['name'],'properties':dict(priority=117,direction='Inbound',access='Allow',protocol='Tcp',sourcePortRange='*',destinationPortRange='443',destinationAddressPrefix=FRONTEND+'/32',sourceAddressPrefix=host_cidr(sources[0][:-3]))}
+            if properties(existing)!=properties(expected):raise ValueError('Existing explorer rule is broader than expected')
+            continue
         if existing['name']=='Observer-HTTPS-Operator' and not replace_operator:
             sources=properties(existing)['sources']
             if len(sources)!=1 or not sources[0].endswith('/32'):
