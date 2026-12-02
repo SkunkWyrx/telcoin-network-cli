@@ -10,16 +10,16 @@ import rpc_monitor
 
 
 class RpcMonitorTests(unittest.TestCase):
-    def test_lag_threshold_and_public_outage(self):
-        with patch.object(rpc_monitor, 'head', side_effect=[100, 104]):
+    def test_native_readiness_and_public_outage(self):
+        with patch.object(rpc_monitor, 'head', return_value=100),patch.object(rpc_monitor,'native_ready',return_value=True):
             self.assertFalse(rpc_monitor.sample()['LagIncident'])
-        with patch.object(rpc_monitor, 'head', side_effect=[100, 105]):
+        with patch.object(rpc_monitor, 'head', return_value=100),patch.object(rpc_monitor,'native_ready',return_value=False):
             self.assertTrue(rpc_monitor.sample()['LagIncident'])
         with patch.object(rpc_monitor, 'head', side_effect=TimeoutError()):
             self.assertEqual(rpc_monitor.sample(), {'OutageIncident': True})
 
-    def test_reference_failure_does_not_publish_false_recovery(self):
-        with patch.object(rpc_monitor, 'head', side_effect=[100, TimeoutError()]):
+    def test_native_failure_does_not_publish_false_recovery(self):
+        with patch.object(rpc_monitor, 'head', return_value=100),patch.object(rpc_monitor,'native_ready',side_effect=TimeoutError()):
             self.assertEqual(rpc_monitor.sample(), {'OutageIncident': False})
 
     def test_three_samples_trigger_and_healthy_sample_clears_signal(self):

@@ -111,7 +111,7 @@ if [ "$WS_ENABLED" = true ]; then
 fi
 
 NATIVE_ARGS=()
-if [ "$CHAIN" = mainnet ]; then
+if [ "$CHAIN" = mainnet ] || [ "$CHAIN" = adiri ]; then
     NATIVE_ARGS=(--metrics 127.0.0.1:9101 --healthcheck 127.0.0.1:8080)
 fi
 

@@ -1,6 +1,15 @@
 # Adiri observer pool and lifecycle operations
 
-## Current state and application boundary
+## Current readiness policy
+
+The December 2 native-consensus migration and current operating rules are in
+[native consensus readiness](native-consensus-readiness.md). The permanent VM is
+`adiri-observer-small-c6f2b82d`, public RPC is `https://rpc-adiri.oprail.com`, and
+its node image stays pinned to commit `6380674fb32a1aa03dbdf611e3b81581030fe886`.
+The legacy reference checks described in the original migration record below
+are superseded by native checks. Use the current profile, not retired VM names.
+
+## Original migration record and application boundary
 
 Observer 1 was migrated by **snapshot restore**, not an Azure resource move. Azure
 rejected moving its original disks because they have incremental snapshots

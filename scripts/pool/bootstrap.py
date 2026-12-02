@@ -19,9 +19,9 @@ def validate_release(network, tag):
 
 def bootstrap(config, env_file, tag, reference=None, apply=False):
     validate_release(config['network'], tag)
-    if config['network']=='mainnet':
-        if reference:raise ValueError('Mainnet uses native consensus health; do not provide an external reference')
-        if int(str(config['chain_id']),0)!=731:raise ValueError('Mainnet chain ID must be 731')
+    if config['network']=='mainnet' or config.get('readiness_mode')=='native-consensus':
+        if reference:raise ValueError('This network uses native consensus health; do not provide an external reference')
+        if int(str(config['chain_id']),0)!=(731 if config['network']=='mainnet' else 2017):raise ValueError('Unexpected network chain ID')
         config=dict(config,readiness_mode='native-consensus')
         config.pop('reference_rpc',None)
     else:
@@ -39,7 +39,7 @@ def bootstrap(config, env_file, tag, reference=None, apply=False):
         if not apply:
             print('Release:', tag, 'Reference:', reference, 'Chain:', config['chain_id'])
             return
-        if config['network']!='mainnet' and int(rpc(reference, 'eth_chainId'), 16) != int(str(config['chain_id']), 0):
+        if config.get('readiness_mode')!='native-consensus' and int(rpc(reference, 'eth_chainId'), 16) != int(str(config['chain_id']), 0):
             raise ValueError('Reference RPC belongs to a different network; no resources created')
         for group in (config['resource_group'], config['api_resource_group']):
             if fleet.az('group', 'exists', '-n', group):

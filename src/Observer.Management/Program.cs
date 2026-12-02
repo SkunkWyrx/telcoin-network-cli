@@ -132,11 +132,7 @@ class Remote(HttpContext context, IConfiguration config, HttpClient client) {
     }
     static long Height(JsonNode value) => long.Parse(value.GetValue<string>()[2..], NumberStyles.HexNumber);
     public async Task<object> Status() {
-        var reference = config["Fleet:ReferenceRpc"]!;
-        var expectedChain = config["Fleet:ChainId"]!;
-        var networkChain = await Rpc(reference, "eth_chainId", []);
-        if (Height(networkChain) != Height(JsonValue.Create(expectedChain)!)) throw new InvalidOperationException("Reference chain mismatch");
-        var head = Height(await Rpc(reference, "eth_blockNumber", []));
+        var expectedChain = Height(JsonValue.Create(config["Fleet:ChainId"]!)!);
         var members = await Members();
         var publicMembers = string.IsNullOrEmpty(config["Fleet:PublicLoadBalancer"]) ? members :
             await Members(config["Fleet:PublicLoadBalancer"]);
@@ -153,14 +149,15 @@ class Remote(HttpContext context, IConfiguration config, HttpClient client) {
                 catch { }
                 var chain = Height(await Rpc(endpoint, "eth_chainId", []));
                 var block = Height(await Rpc(endpoint, "eth_blockNumber", []));
-                var common = "0x" + Math.Min(head, block).ToString("x");
-                var local = await Rpc(endpoint, "eth_getBlockByNumber", [common, false]);
-                var canonical = await Rpc(reference, "eth_getBlockByNumber", [common, false]);
-                var hashMatches = local["hash"] is not null && local["hash"]!.GetValue<string>() == canonical["hash"]?.GetValue<string>();
-                var synced = chain == Height(networkChain) && Math.Abs(head - block) <= config.GetValue<int>("Fleet:MaxLag", 3) && hashMatches;
-                return (object)new { name = member.Key, inPublicPool = publicMembers.ContainsKey(member.Key), power, clientVersion, state = synced ? "synced" : "behind or divergent", block = (long?)block, lag = (long?)(head - block), trafficReady = await TrafficReady(member.Value) };
+                var native = await NativeConsensus.Read(client,member.Value,expectedChain);
+                var synced = chain == expectedChain && NativeConsensus.Ready(native);
+                return (object)new { name = member.Key, inPublicPool = publicMembers.ContainsKey(member.Key), power, clientVersion,
+                    state = synced ? "synced" : "native readiness failed", block = (long?)block,
+                    lag = native["distance"]?.GetValue<long?>(), consensusTip = native["tip"]?.GetValue<long?>(),
+                    executedConsensus = native["executed"]?.GetValue<long?>(), lagUnit = "consensus outputs", trafficReady = await TrafficReady(member.Value) };
+
             } catch { return (object)new { name = member.Key, inPublicPool = publicMembers.ContainsKey(member.Key), power = "unknown", state = "unreachable", block = (long?)null, lag = (long?)null, trafficReady = (bool?)null }; }
         }));
-        return new { referenceBlock = head, referenceRpc = reference, observedAt = DateTimeOffset.UtcNow, nodes };
+        return new { healthSource = "native-consensus", observedAt = DateTimeOffset.UtcNow, nodes };
     }
 }

@@ -24,7 +24,7 @@ if os.getenv('DISK_AUTO_GROW_ENABLED') == 'true':
               ('telcoin-disk-growth.service', '/etc/systemd/system/telcoin-disk-growth.service', '0644'),
               ('telcoin-disk-growth.timer', '/etc/systemd/system/telcoin-disk-growth.timer', '0644')]
 if os.getenv('EXPECTED_CHAIN_ID'):
-    if os.getenv('CHAIN')=='mainnet':
+    if os.getenv('CHAIN') in ('mainnet','adiri'):
         files += [('../../scripts/pool/native_health.py','/usr/local/lib/telcoin/native_health.py','0755'),('../pool/native-readiness.service','/etc/systemd/system/telcoin-readiness.service','0644')]
     else:
         files += [('../../scripts/pool/health.py', '/usr/local/lib/telcoin/health.py', '0755'), ('../pool/readiness.service', '/etc/systemd/system/telcoin-readiness.service', '0644')]
@@ -34,8 +34,8 @@ for source, target, mode in files:
     print(f'  - path: {target}\n    permissions: "{mode}"\n    encoding: b64\n    content: {content}')
 if os.getenv('EXPECTED_CHAIN_ID'):
     int(os.environ['EXPECTED_CHAIN_ID'], 0)
-    if os.getenv('CHAIN')=='mainnet':
-        config=json.loads((root/'../pool/mainnet-native-health.json').read_text())
+    if os.getenv('CHAIN') in ('mainnet','adiri'):
+        config=json.loads((root/('../pool/'+os.environ['CHAIN']+'-native-health.json')).read_text())
         name=os.environ['VM_NAME']
         config.update(node=name,coordinator=name,peer_status_urls={name:'http://127.0.0.1:9090/status'},coordinator_url='http://127.0.0.1:9090/cluster')
         readiness=json.dumps(config)

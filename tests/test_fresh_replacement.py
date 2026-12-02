@@ -123,6 +123,14 @@ class BootstrapTests(unittest.TestCase):
             self.assertNotIn('reference_rpc',constructor.call_args.args[0])
             rpc.assert_not_called();fleet.az.assert_not_called()
 
+    def test_native_adiri_preview_needs_no_external_rpc(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fleet=Mock();fleet.state=Path(directory);fleet.c={'nodes':[]}
+            config={'network':'adiri','chain_id':'0x7e1','resource_group':'adiri','nodes':[],'readiness_mode':'native-consensus'}
+            with patch('bootstrap.Fleet',return_value=fleet),patch('bootstrap.rpc') as rpc,patch('builtins.print'):
+                bootstrap(config,'unused','v0.17.0-adiri')
+            rpc.assert_not_called();fleet.az.assert_not_called()
+
     def test_wrong_adiri_reference_chain_creates_no_resources(self):
         with tempfile.TemporaryDirectory() as directory, patch('bootstrap.Fleet') as cls, patch('bootstrap.rpc', return_value='0x2db'):
             cls.return_value.state = Path(directory)

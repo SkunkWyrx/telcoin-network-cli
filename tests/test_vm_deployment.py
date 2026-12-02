@@ -73,12 +73,14 @@ class VmDeploymentTests(unittest.TestCase):
             self.assertFalse(params['publicRpcEnabled']['value'])
             cloud = base64.b64decode(params['customData']['value']).decode()
             self.assertIn('/etc/telcoin/readiness.json', cloud)
-            self.assertIn('/usr/local/lib/telcoin/health.py', cloud)
+            self.assertIn('/usr/local/lib/telcoin/native_health.py', cloud)
             payloads = [base64.b64decode(line.split(': ', 1)[1]).decode()
                         for line in cloud.splitlines() if line.startswith('    content: ')]
             self.assertIn('@' + digest, payloads[-1])
             settings = next(p for p in payloads if '"chain_id"' in p and p.startswith('{'))
-            self.assertEqual(json.loads(settings)['chain_id'], '0x7e1')
+            self.assertEqual(json.loads(settings)['chain_id'], 2017)
+            self.assertNotIn('reference_rpc',json.loads(settings))
+            self.assertEqual(json.loads(settings)['metrics_url'],'http://127.0.0.1:9101/metrics')
 
     def test_preview_contains_layout_but_no_passphrase(self):
         with tempfile.TemporaryDirectory() as tmp:

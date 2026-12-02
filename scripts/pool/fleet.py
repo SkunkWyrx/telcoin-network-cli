@@ -93,29 +93,30 @@ class Fleet:
         if not self.apply:
             return
         self.vm(node)
-        if self.c['network']=='mainnet':
+        if self.c['network']=='mainnet' or self.c.get('readiness_mode')=='native-consensus':
             from native_health import settings
-            policy=json.loads((ROOT/'infra/pool/mainnet-native-health.json').read_text())
+            policy=json.loads((ROOT/('infra/pool/'+self.c['network']+'-native-health.json')).read_text())
             peers={}
             for peer in self.c['nodes']:
                 nic=self.az('network','nic','show','-g',self.c['resource_group'],'-n',peer['name']+'-nic')
                 peers[peer['name']]='http://'+nic['ipConfigurations'][0]['privateIPAddress']+':9090/status'
-            policy['coordinator']=sorted(peers)[0]
+            if policy['coordinator'] not in peers:policy['coordinator']=sorted(peers)[0]
             config=settings(policy,node['name'],peers)
             source='native_health.py';unit='native-readiness.service'
         else:
             config={key:self.c[key] for key in ('reference_rpc','chain_id','max_lag','poll_seconds','health_ttl_seconds')}
             source='health.py';unit='readiness.service'
-        self.ssh(node, 'install -d -m 755 /usr/local/lib/telcoin\ninstall -d -m 700 /etc/telcoin\n')
+        commands=['install -d -m 755 /usr/local/lib/telcoin', 'install -d -m 700 /etc/telcoin']
         for path, content, mode in [
             ('/usr/local/lib/telcoin/'+source,(ROOT/'scripts/pool'/source).read_text(),'755'),
             ('/etc/telcoin/readiness.json',json.dumps(config),'600'),
             ('/etc/systemd/system/telcoin-readiness.service',(ROOT/'infra/pool'/unit).read_text(),'644'),
         ]:
             # Shell-quote the contents; never interpolate settings as executable shell text.
-            self.ssh(node, 'printf %s ' + shlex.quote(content) + ' > ' + shlex.quote(path) +
-                     '\nchmod ' + mode + ' ' + shlex.quote(path) + '\n')
-        self.ssh(node, 'systemctl daemon-reload\nsystemctl enable telcoin-readiness\nsystemctl restart telcoin-readiness\n')
+            commands.append('printf %s ' + shlex.quote(content) + ' > ' + shlex.quote(path) +
+                            '\nchmod ' + mode + ' ' + shlex.quote(path))
+        commands += ['systemctl daemon-reload','systemctl enable telcoin-readiness','systemctl restart telcoin-readiness']
+        self.ssh(node,'\n'.join(commands)+'\n')
 
     def build(self, ref):
         if not re.fullmatch(r'[A-Za-z0-9._/-]+', ref):
@@ -438,7 +439,7 @@ sync
         env = dict(os.environ, ENV_FILE=str(Path(env_file).resolve()),
                    AZURE_SUBSCRIPTION_ID=self.c['subscription'], AZURE_RESOURCE_GROUP=self.c['resource_group'],
                    ACR_NAME=self.c['registry'], ACR_RESOURCE_GROUP=self.c['registry_resource_group'],
-                   CHAIN=self.c['network'], EXPECTED_CHAIN_ID=self.c['chain_id'], NETWORK_RPC_URL='' if self.c['network']=='mainnet' else self.c['reference_rpc'],
+                   CHAIN=self.c['network'], EXPECTED_CHAIN_ID=self.c['chain_id'], NETWORK_RPC_URL='' if self.c['network']=='mainnet' or self.c.get('readiness_mode')=='native-consensus' else self.c['reference_rpc'],
                    SKIP_IMAGE_BUILD='true', IMAGE_REPO=image.split('.azurecr.io/', 1)[1].split('@')[0], IMAGE_DIGEST=image.split('@')[1],
                    EXECUTION_SNAPSHOT_ID=pair.get('execution', ''), CONSENSUS_SNAPSHOT_ID=pair.get('consensus', ''),
                    EXISTING_SUBNET_ID=self.subnet_id(), BACKEND_POOL_ID=self.backend_id(),
@@ -483,7 +484,7 @@ sync
         if temporary_backup:
             self.az('tag','update','--resource-id',self.vm(node)['id'],'--operation','Merge','--tags','purpose=temporary-backup-observer')
         # Native peer graphs are refreshed before the strict sync gate; no node process is restarted.
-        if self.c['network']=='mainnet':
+        if self.c['network']=='mainnet' or self.c.get('readiness_mode')=='native-consensus':
             for peer in self.c['nodes']:self.install_health(peer)
         # Persist provisioned nodes before the potentially long sync wait.
         self.wait_synced(node)
