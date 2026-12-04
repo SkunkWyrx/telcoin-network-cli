@@ -152,8 +152,18 @@ mainnet automation solely because the hosts pass preflight.
 
 `rpc.oprail.com:443` is restricted at both backend NSGs. The approved partner
 addresses and deployment VPN are recorded by service in
-`infra/pool/mainnet-rpc-access.json` (31 public IPv4 hosts). The operator's current
+`infra/pool/mainnet-rpc-access.json` (40 public IPv4 hosts). The operator's current
 public IPv4 is a separate Azure-only `/32` rule and is not committed to Git.
+The separately managed `TelExplorer-Mainnet-RPC` rule is also preserved: it must
+remain one public `/32`, TCP 443, priority 117, and target only the shared frontend.
+The December 2 expansion adds Grant's nine validator/client IPs to HTTPS ingress;
+Internet egress was already permitted and required no rule change. Adding ingress
+IP rules does not configure transaction-forwarding destinations. Validators must
+advertise reachable JSON-RPC endpoints, or operators must configure verified
+HTTP(S) targets with the binary's `--forward-txs` option. Request rate limits remain
+disabled under the existing dated policy; the 1 MiB body limit and 60-second
+upstream timeout remain.
+
 
 Allowed private sources are the planned API/indexer subnet `10.53.0.0/23` and
 observer subnet `10.54.0.0/24`. All other TCP 443 sources are explicitly denied,

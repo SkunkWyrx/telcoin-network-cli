@@ -29,7 +29,7 @@ class MainnetFirewallTests(unittest.TestCase):
     def test_all_supplied_addresses_and_operator_are_allowed_only_at_shared_frontend(self):
         rules=firewall.rules(POLICY,'8.8.4.4')
         supplied=[ip for addresses in POLICY['services'].values() for ip in addresses]
-        self.assertEqual(len(set(supplied)),31)
+        self.assertEqual(len(set(supplied)),50)
         for address in supplied+['8.8.4.4']:
             with self.subTest(address=address):
                 self.assertEqual(decision(rules,address),'Allow')
@@ -75,7 +75,9 @@ class MainnetFirewallTests(unittest.TestCase):
             destinationAddressPrefix=firewall.FRONTEND+'/32',sourceAddressPrefix='8.8.8.8/32')}
         with patch.object(firewall.readiness,'az',return_value={'ipAddress':'8.8.8.8'}):
             firewall.validate_existing({'securityRules':[rule]})
-            for key,value in [('sourceAddressPrefix','8.8.4.4/32'),('destinationPortRange','*'),('priority',100)]:
+            for key,value in [('sourceAddressPrefix','8.8.4.4/32'),('sourceAddressPrefix','8.8.8.0/24'),
+                              ('destinationAddressPrefix','*'),('destinationPortRange','*'),
+                              ('protocol','*'),('priority',100)]:
                 changed=copy.deepcopy(rule);changed['properties'][key]=value
                 with self.subTest(key=key),self.assertRaises(ValueError):
                     firewall.validate_existing({'securityRules':[changed]})
