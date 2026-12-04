@@ -69,14 +69,18 @@ class MainnetFirewallTests(unittest.TestCase):
         rule['destinationPortRange']='443';rule['protocol']='Udp'
         firewall.validate_existing({'securityRules':[rule]})
 
-    def test_preserved_explorer_exception_must_remain_exactly_one_host_on_shared_https(self):
-        rule=next(r for r in firewall.rules(POLICY,'8.8.4.4') if r['name']=='Observer-HTTPS-Operator')
-        rule['name']='TelExplorer-Mainnet-RPC';rule['properties']['priority']=117
-        firewall.validate_existing({'securityRules':[rule]})
-        for key,value in [('sourceAddressPrefix','8.8.4.0/24'),('destinationAddressPrefix','*'),
-                          ('destinationPortRange','*'),('protocol','*'),('priority',100)]:
-            bad=copy.deepcopy(rule);bad['properties'][key]=value
-            with self.subTest(key=key),self.assertRaises(ValueError):firewall.validate_existing({'securityRules':[bad]})
+    def test_telexplorer_rule_is_preserved_only_for_verified_nat_source(self):
+        rule={'name':'TelExplorer-Mainnet-RPC','properties':dict(priority=117,direction='Inbound',
+            access='Allow',protocol='Tcp',sourcePortRange='*',destinationPortRange='443',
+            destinationAddressPrefix=firewall.FRONTEND+'/32',sourceAddressPrefix='8.8.8.8/32')}
+        with patch.object(firewall.readiness,'az',return_value={'ipAddress':'8.8.8.8'}):
+            firewall.validate_existing({'securityRules':[rule]})
+            for key,value in [('sourceAddressPrefix','8.8.4.4/32'),('sourceAddressPrefix','8.8.8.0/24'),
+                              ('destinationAddressPrefix','*'),('destinationPortRange','*'),
+                              ('protocol','*'),('priority',100)]:
+                changed=copy.deepcopy(rule);changed['properties'][key]=value
+                with self.subTest(key=key),self.assertRaises(ValueError):
+                    firewall.validate_existing({'securityRules':[changed]})
 
     def test_preserved_operator_rule_must_remain_exactly_one_public_host(self):
         rule=next(r for r in firewall.rules(POLICY,'8.8.4.4') if r['name']=='Observer-HTTPS-Operator')
