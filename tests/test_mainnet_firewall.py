@@ -29,7 +29,7 @@ class MainnetFirewallTests(unittest.TestCase):
     def test_all_supplied_addresses_and_operator_are_allowed_only_at_shared_frontend(self):
         rules=firewall.rules(POLICY,'8.8.4.4')
         supplied=[ip for addresses in POLICY['services'].values() for ip in addresses]
-        self.assertEqual(len(set(supplied)),40)
+        self.assertEqual(len(set(supplied)),50)
         for address in supplied+['8.8.4.4']:
             with self.subTest(address=address):
                 self.assertEqual(decision(rules,address),'Allow')
